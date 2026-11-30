@@ -45,7 +45,7 @@ public final class PortraitService implements AutoCloseable {
     public record Metrics(long requests, long memoryHits, long diskHits, long rendered,
                           long installedSprites, long missing, int resident, int queued,
                           boolean paused, long generation, long totalCaptureNanos,
-                          long lastReadyLatencyNanos, boolean persistentCacheAvailable) { }
+                          long lastReadyLatencyNanos, boolean persistentCacheAvailable, long maximumCaptureNanos) { }
 
     private static final class Handle {
         final PortraitRequest request;
@@ -77,6 +77,7 @@ public final class PortraitService implements AutoCloseable {
     private final AtomicLong installedSprites = new AtomicLong();
     private final AtomicLong missing = new AtomicLong();
     private final AtomicLong captureNanos = new AtomicLong();
+    private final AtomicLong maximumCaptureNanos = new AtomicLong();
     private final AtomicLong lastReadyLatency = new AtomicLong();
     private final ThreadPoolExecutor worker;
     private volatile PersistentSpriteCache cache;
@@ -163,7 +164,9 @@ public final class PortraitService implements AutoCloseable {
             try {
                 NativeImage image = ModelPortraitCapture.capture(capture.request, IMAGE_SIZE);
                 rendered.incrementAndGet();
-                captureNanos.addAndGet(System.nanoTime() - started);
+                long captureElapsed = System.nanoTime() - started;
+                captureNanos.addAndGet(captureElapsed);
+                maximumCaptureNanos.accumulateAndGet(captureElapsed, Math::max);
                 try {
                     worker.execute(() -> {
                         try (image) {
@@ -404,7 +407,7 @@ public final class PortraitService implements AutoCloseable {
         return new Metrics(requests.get(), memoryHits.get(), diskHits.get(), rendered.get(),
                 installedSprites.get(), missing.get(), (int) handles.values().stream()
                 .filter(h -> h.status == Status.READY).count(), pendingCount(), isPaused(), generation.get(),
-                captureNanos.get(), lastReadyLatency.get(), !cacheFailed);
+                captureNanos.get(), lastReadyLatency.get(), !cacheFailed, maximumCaptureNanos.get());
     }
 
     @Override public void close() {

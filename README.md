@@ -1,2 +1,98 @@
-# zUnyielding-Dex
-Unyielding Dex
+# Unyielding Dex
+
+A standalone Cobblemon Pokédex for Minecraft **1.21.1 NeoForge**, built for Anya's
+Cobblemon Unyielding and usable in other packs with the supported Cobblemon version.
+
+## Test build scope
+
+Target: **Cobblemon 1.8.4**, **NeoForge 21.1.249**, Java 21. Cobblemon and its own
+Kotlin for Forge dependency are required. No Cobbledex, Cobbledex Optimizer, EMI,
+JEI, REI or map mod is required.
+
+- Search translated names, namespaced species IDs or national Dex numbers.
+- Filter by type (including alternate forms), native collection progress, or
+  server-loaded biome IDs and `#namespace:tag` membership.
+- Browse bounded pages with only visible row widgets and portrait requests.
+- Preview standard/alternate forms and normal/shiny variants.
+- Read the active server world-spawn conditions through an optional protocol.
+  The default server policy only shares these for species already seen/owned.
+- Reuse a bounded, versioned portrait cache across opening, joining and restarting.
+- Optional map interface uses the same portrait service and defaults to denying
+  markers without explicit visibility evidence. **No live Xaero adapter is shipped.**
+
+This is a test build. See [verification](docs/VERIFICATION.md) for the actual evidence
+and the limits of a baseline CI runtime compared with the full Unyielding pack.
+
+## Controls
+
+Open with **Ctrl+J**, configurable in Minecraft **Options → Controls → Unyielding Dex**,
+or the client command `/unyieldingdex`. The old optimizer's controls are separate.
+
+Tab/Shift+Tab navigate controls; Enter/Space activate buttons. Ctrl+F focuses search.
+Page Up/Down changes the results page; Ctrl+Page Up/Down scrolls conditions. The mouse
+wheel scrolls the panel under it. Shift-click the type button to cycle backwards.
+Escape closes the Dex. **Pause art** pauses new artwork work while keeping ready
+portraits. `/unyieldingdex status` reports local cache/render counters.
+
+## Data sources
+
+| Information | Source and meaning |
+| --- | --- |
+| Species, forms, types, names | Cobblemon's loaded registry, including namespaced additions |
+| Seen / caught | Cobblemon's server-synced native Pokédex manager; `OWNED` is displayed as caught/owned. Until a native full sync is observed, progress is unknown. No progress is awarded or modified. |
+| Spawn rules | The server's active Cobblemon world-spawn pool, including regular and herd entries |
+| Biome filter | Resolved biome IDs or a tag expanded against the actual server biome registry |
+| Time, weather, dimensions and extra conditions | Recognized native fields; unsupported conditions remain explicitly partial/unknown |
+| Weights | Relative configured weights, **never encounter percentages** |
+| Other obtainment | Not inferred. Raids, quests, custom spawners and scripts can provide other sources. |
+
+On a server without Unyielding Dex, the client can still browse its native species
+registry, portraits and synced progress. Server spawn conditions and biome filtering
+are unknown/unavailable. Client resource-pack JSON is never presented as active
+server spawn data. A server data reload invalidates the index and session results.
+
+Server settings use the normal per-world `unyieldingdex-server.toml`:
+`shareSpawnConditions` and `spawnConditionsRequireSeen`, both true by default.
+Requests are read-only, bounded and rate-limited.
+
+## Portraits and cache
+
+Installed Cobblemon profile/portrait sprites are preferred. Otherwise requested
+portraits are captured from locally installed models and resource packs. Missing or
+unsupported art has a placeholder. This repository bundles no Pokémon artwork.
+
+Cache: `<game directory>/cache/unyieldingdex/v1`. It never reads, modifies or migrates
+Cobbledex/optimizer cache files. Keys include the species namespace, form, aspects,
+shiny state, relevant resolved assets, effective resource-pack overrides, code/renderer
+version and render parameters. Unrelated pack changes do not invalidate identical art.
+Entries are checksummed, versioned and atomically published; partial/corrupt data is
+not used as a ready portrait.
+
+Defaults: 96×96 portraits, 128 resident textures, 256 MiB managed disk space, 64 pending
+requests, one I/O worker, at most one new model capture per 100 ms, and 90-day disk age.
+Memory/disk limits are configurable in `unyieldingdex-client.toml`. A capture-frequency
+limit is not a guarantee about the duration of a heavy model render on every GPU.
+Reload cancels generation, pauses capture and re-resolves requested assets. Unchanged
+disk identities remain reusable. There is no roster-wide capture on join or reload.
+
+## Coexistence and maps
+
+The inspected **CobbleDex Sprite Optimizer 0.1.0-beta.2** explicitly requires
+`cobbledex_rei_emi_jei` **2.32.18** on the client. Keep that pair together when using
+the old Dex. Unyielding Dex does not make the optimizer standalone. IDs, commands,
+caches and hooks are separate. A passive client-only Cobblemon sync injection observes
+native progress; it does not request old Dex sprite generation.
+
+The supplied pack includes **Xaero's Minimap**, **Xaero's World Map** and E19 icon
+resources. This test build identifies that environment but does not inject icons
+into Xaero. See [optional map API](docs/MAP_API.md). A concrete adapter must enforce
+map/server/category/range policies and native discovery before requesting markers.
+
+## Build
+
+Compilation, tests and disposable runtime checks use **Test build** GitHub Actions
+on a standard `ubuntu-24.04` hosted runner in this public repository. `src/smoke` is a
+separate CI fixture and is excluded from the delivered JAR. Artifacts identify the
+exact commit and SHA-256. See [provenance](docs/PROVENANCE.md).
+
+No release, default-branch merge or user-instance installation is part of this work.

@@ -76,6 +76,9 @@ public final class DexScreen extends Screen {
         next = addRenderableWidget(Button.builder(Component.literal("Next ›"), b -> { if ((page + 1) * rowCount < filtered.size()) { page++; rebuildRows(); } })
                 .bounds(70, height - 26, 54, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Close"), b -> onClose()).bounds(width - 66, height - 26, 54, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("Read details"), b -> readVisibleDetails())
+                .bounds(width - 156, height - 26, 86, 20)
+                .tooltip(Tooltip.create(Component.literal("Narrate visible spawn details. Scroll with Ctrl+Page Up / Down or the mouse wheel."))).build());
         formButton = addRenderableWidget(Button.builder(Component.literal("Form"), b -> {
             if (selected != null && !selected.forms().isEmpty()) { formIndex = (formIndex + 1) % selected.forms().size(); updateFormButtons(); }
         }).bounds(detailX, 174, Math.max(36, detailWidth - 62), 20).build());
@@ -175,7 +178,19 @@ public final class DexScreen extends Screen {
     private void wrap(List<FormattedCharSequence> lines, String text) {
         if (lines.size() >= 3000 || font == null) return;
         if (text.isEmpty()) lines.add(FormattedCharSequence.EMPTY);
-        else lines.addAll(font.split(Component.literal(text), Math.max(40, detailWidth - 10)));
+        else {
+            var wrapped = font.split(Component.literal(text), Math.max(40, detailWidth - 10));
+            lines.addAll(wrapped.subList(0, Math.min(wrapped.size(), 3000 - lines.size())));
+        }
+    }
+    private void readVisibleDetails() {
+        StringBuilder spoken = new StringBuilder(selected == null ? "No species selected. " : selected.displayName() + ". ");
+        int count = Math.max(1, (height - 36 - detailTop) / 11);
+        for (int i = detailScroll; i < Math.min(detailLines.size(), detailScroll + count); i++) {
+            detailLines.get(i).accept((index, style, codepoint) -> { spoken.appendCodePoint(codepoint); return true; });
+            spoken.append(' ');
+        }
+        minecraft.getNarrator().sayNow(Component.literal(spoken.toString()));
     }
     private int maxScroll() { return Math.max(0, detailLines.size() - Math.max(1, (height - 36 - detailTop) / 11)); }
     @Override public void tick() {

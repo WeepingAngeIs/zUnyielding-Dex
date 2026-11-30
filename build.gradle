@@ -23,6 +23,7 @@ repositories {
 neoForge {
     version = neo_version
     addModdingDependenciesTo sourceSets.smoke
+    addModdingDependenciesTo sourceSets.test
     mods {
         unyieldingdex { sourceSet sourceSets.main }
         unyieldingdex_smoke { sourceSet sourceSets.smoke }
