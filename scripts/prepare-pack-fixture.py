@@ -56,6 +56,16 @@ OMIT = {
         "source_url": "https://www.curseforge.com/minecraft/mc-mods/cobbledex-rei-emi-jei/files/9396631",
         "separate_coverage": "Exact CobbleDex 2.32.18 + optimizer beta.2 + EMI have a separate coexistence phase",
     },
+    1766517: {
+        "reason": "Pinned Unyielding companion artifact returned HTTP 403 from CurseMaven in CI; explicitly omitted only from the derived Dex workload, without trying alternate artifact routes",
+        "expected_file_id": 9598277,
+        "source_url": "https://www.curseforge.com/minecraft/mc-mods/unyielding/files/9598277",
+        "project_url": "https://www.curseforge.com/minecraft/mc-mods/unyielding",
+        "dependency_evidence_url": "https://legacy.curseforge.com/minecraft/mc-mods/unyielding/relations/dependents",
+        "dependency_assessment": "Official dependents lists only the source modpack; pinned UwU Dimension, Upside Down Zones/Mimic and Chat Faces metadata has no dependency on this companion. Remaining dependency/linkage validation requires actual NeoForge startup",
+        "coverage_excluded": ["Companion quests/progression", "Ranks and leaderboards", "Companion server utilities", "Companion-provided content and assets"],
+        "optional_in_original_pack": False,
+    },
 }
 PROVIDED = {
     687131: {
