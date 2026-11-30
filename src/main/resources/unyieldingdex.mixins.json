@@ -1,7 +1,7 @@
 {
   "required": false,
   "minVersion": "0.8",
-  "package": "dev.anya.unyieldingdex.data.client",
+  "package": "dev.anya.unyieldingdex.mixin.client",
   "compatibilityLevel": "JAVA_21",
   "client": ["PokedexSyncMixin"],
   "injectors": { "defaultRequire": 0 }

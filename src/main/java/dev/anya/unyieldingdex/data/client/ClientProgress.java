@@ -13,7 +13,7 @@ public final class ClientProgress {
 
     public static void reset() { synchronizedManager = null; }
 
-    static void markSynchronized(ClientPokedexManager manager) {
+    public static void markSynchronized(ClientPokedexManager manager) {
         synchronizedManager = manager;
     }
 

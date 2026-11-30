@@ -17,8 +17,10 @@ public final class ClientData {
     private static long sentAt;
     private static long nextSend;
     private static int revision;
+    private static int catalogRevision;
     private ClientData() {}
     public static int revision() { return revision; }
+    public static int catalogRevision() { return catalogRevision; }
     public static boolean supported() {
         var connection = Minecraft.getInstance().getConnection();
         return connection != null && connection.hasChannel(DexNetwork.Query.TYPE);
@@ -52,7 +54,7 @@ public final class ClientData {
     }
     public static void receive(DexNetwork.Reply reply) {
         if (reply.kind().equals("invalidate")) {
-            REPORTS.clear(); biomeBody = null; QUEUE.clear(); active = null; revision++;
+            REPORTS.clear(); biomeBody = null; QUEUE.clear(); active = null; revision++; catalogRevision++;
             if (!biomeQuery.isEmpty()) QUEUE.put("biome", biomeQuery);
             return;
         }
@@ -98,8 +100,8 @@ public final class ClientData {
         sentAt = now; nextSend = now + 350_000_000L;
     }
     public static void clear() {
-        REPORTS.clear(); QUEUE.clear(); active = null; biomeBody = null; biomeQuery = ""; nextSend = 0; revision++;
+        REPORTS.clear(); QUEUE.clear(); active = null; biomeBody = null; biomeQuery = ""; nextSend = 0; revision++; catalogRevision++;
     }
-    public static void refresh() { REPORTS.clear(); QUEUE.clear(); active = null; biomeBody = null; revision++; if (!biomeQuery.isEmpty()) QUEUE.put("biome", biomeQuery); }
+    public static void refresh() { REPORTS.clear(); QUEUE.clear(); active = null; biomeBody = null; revision++; catalogRevision++; if (!biomeQuery.isEmpty()) QUEUE.put("biome", biomeQuery); }
     private static DexNetwork.Body unknown(String message) { return new DexNetwork.Body("UNKNOWN", message, null, List.of()); }
 }

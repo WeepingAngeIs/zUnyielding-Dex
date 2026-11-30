@@ -53,6 +53,7 @@ jobs:
             build/test-results/
             build/smoke/
             run-smoke-server/smoke-server.json
+            run-smoke-server/smoke-progress-seed-*.json
             run-smoke-client/smoke-client-*.json
             run-smoke-client/smoke-*.png
             run-smoke-server/logs/latest.log

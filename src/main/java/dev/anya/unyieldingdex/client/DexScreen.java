@@ -21,8 +21,8 @@ import java.util.*;
 public final class DexScreen extends Screen {
     private static final int TEXT = 0xffe8e5ff, MUTED = 0xffb4b3cf, ACCENT = 0xffc4abff;
     private static final int ROW_HEIGHT = 32;
-    private final List<DexData.SpeciesEntry> catalog;
-    private final List<String> types;
+    private List<DexData.SpeciesEntry> catalog;
+    private List<String> types;
     private final List<Row> rows = new ArrayList<>();
     private List<DexData.SpeciesEntry> filtered = List.of();
     private List<FormattedCharSequence> detailLines = List.of();
@@ -32,6 +32,7 @@ public final class DexScreen extends Screen {
     private DexData.SpeciesEntry selected;
     private int typeIndex, progressIndex, page, formIndex, rowCount, listWidth, detailX, detailWidth, detailTop;
     private int detailScroll, ticks, lastRevision = -1, seenCount, caughtCount;
+    private int lastCatalogRevision = ClientData.catalogRevision();
     private boolean shiny;
     private String note = "";
     private static final String[] PROGRESS = {"All", "Seen", "Caught", "Unseen"};
@@ -195,6 +196,21 @@ public final class DexScreen extends Screen {
     private int maxScroll() { return Math.max(0, detailLines.size() - Math.max(1, (height - 36 - detailTop) / 11)); }
     @Override public void tick() {
         ticks++;
+        if (lastCatalogRevision != ClientData.catalogRevision()) {
+            lastCatalogRevision = ClientData.catalogRevision();
+            String previousType = types.get(typeIndex);
+            String previousId = selected == null ? "" : selected.id();
+            try {
+                catalog = CobblemonData.catalog();
+                var available = new TreeSet<String>();
+                for (var entry : catalog) { available.addAll(entry.types()); for (var form : entry.forms()) available.addAll(form.types()); }
+                var updated = new ArrayList<String>(); updated.add("all"); updated.addAll(available); types = List.copyOf(updated);
+                typeIndex = Math.max(0, types.indexOf(previousType));
+                typeButton.setMessage(Component.literal("Type: " + types.get(typeIndex)));
+                selected = catalog.stream().filter(entry -> entry.id().equals(previousId)).findFirst().orElse(null);
+                formIndex = 0; updateFormButtons(); updateProgress(); applyFilters(false);
+            } catch (RuntimeException | LinkageError unavailable) { note = "Registry refresh unavailable; showing the previous snapshot."; }
+        }
         if (ClientData.revision() != lastRevision) { lastRevision = ClientData.revision(); applyFilters(false); }
         if (ticks % 20 == 0) { updateProgress(); if (progressIndex != 0) applyFilters(false); updateFormButtons(); for (var row : rows) row.updateAccessibleText(); }
     }

@@ -12,10 +12,12 @@ import dev.anya.unyieldingdex.client.portrait.PortraitService;
 import dev.anya.unyieldingdex.data.CobblemonData;
 import dev.anya.unyieldingdex.data.DexData;
 import dev.anya.unyieldingdex.data.client.ClientProgress;
+import dev.anya.unyieldingdex.network.DexNetwork;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -23,6 +25,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
+import net.minecraft.client.gui.components.AbstractWidget;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -36,21 +39,24 @@ import net.neoforged.neoforge.client.event.RenderFrameEvent;
  */
 @EventBusSubscriber(modid = SmokeMod.ID, value = Dist.CLIENT)
 public final class ClientSmoke {
-    private enum Stage { WAIT_JOIN, FIRST_OPEN, VARIANTS, WARM_OPEN, RELOAD, FINISH, DONE }
+    private enum Stage { WAIT_JOIN, FIRST_OPEN, SMALL_GUI, RESTORE_GUI, NETWORK_SEEN, NETWORK_HIDDEN, NETWORK_BIOME, VARIANTS, WARM_OPEN, RELOAD, FINISH, DONE }
     private static final boolean ENABLED = Boolean.getBoolean("unyieldingdex.smoke.client");
     private static final String PHASE = System.getProperty("unyieldingdex.smoke.phase", "cold").equals("warm") ? "warm" : "cold";
     private static final long TIMEOUT_NANOS = 240_000_000_000L;
     private static final Map<String, Object> REPORT = new LinkedHashMap<>();
     private static final List<Map<String, Object>> CHECKS = new ArrayList<>();
+    private static final Map<Stage, FrameIntervals> FRAME_INTERVALS = new LinkedHashMap<>();
     private static Stage stage = Stage.WAIT_JOIN;
     private static long firstTick;
     private static long stageStart;
+    private static long lastFrame;
     private static int stageTicks;
     private static int stableTicks;
     private static String screenshotPending;
     private static PortraitRequest normal, shiny, alolan, missing;
     private static long rendersBeforeReopen, rendersBeforeReload, diskBeforeReload, generationBeforeReload;
     private static CompletableFuture<Void> reload;
+    private static int smallResizeTick = -1, restoreResizeTick = -1;
 
     private ClientSmoke() {}
 
@@ -66,6 +72,8 @@ public final class ClientSmoke {
             REPORT.put("time", Instant.now().toString());
             REPORT.put("checks", CHECKS);
             REPORT.put("scope", "Real GPU/client and local dedicated server with Cobblemon and one original synthetic data fixture; not the full Unyielding pack.");
+            REPORT.put("frame_interval_scope", "Wall-clock intervals between rendered frames, including vsync, tick work and resource waits; not isolated GPU times. Per-stage p95 uses at most the first 8192 samples; count, mean and maximum include every observed interval.");
+            REPORT.put("fixture_seed_scope", "Before opening, this fixture waits for deliberately seeded native SEEN/OWNED records. First observed native sync and seeded-progress confirmation are reported separately.");
         }
         if (now - stageStart > TIMEOUT_NANOS) {
             check("stage-timeout", false, "Timed out in " + stage + "; screen="
@@ -78,6 +86,11 @@ public final class ClientSmoke {
             switch (stage) {
                 case WAIT_JOIN -> waitForJoin(minecraft, now);
                 case FIRST_OPEN -> firstOpen();
+                case SMALL_GUI -> smallGui(minecraft);
+                case RESTORE_GUI -> restoreGui(minecraft);
+                case NETWORK_SEEN -> networkSeen();
+                case NETWORK_HIDDEN -> networkHidden();
+                case NETWORK_BIOME -> networkBiome();
                 case VARIANTS -> variants();
                 case WARM_OPEN -> warmOpen(minecraft);
                 case RELOAD -> resourceReload(minecraft);
@@ -95,8 +108,17 @@ public final class ClientSmoke {
     private static void waitForJoin(Minecraft minecraft, long now) {
         if (minecraft.player == null || minecraft.level == null || minecraft.getOverlay() != null
             || !ClientProgress.isSynchronized()) return;
+        REPORT.putIfAbsent("first_observed_native_full_sync_ms", (now - firstTick) / 1_000_000.0);
+        if (ClientProgress.read("cobblemon:bulbasaur") != DexData.Progress.SEEN
+            || ClientProgress.read("cobblemon:eevee") != DexData.Progress.CAUGHT
+            || ClientProgress.read("cobblemon:vulpix") != DexData.Progress.UNSEEN) return;
+        REPORT.put("seeded_native_progress_confirmed_ms", (now - firstTick) / 1_000_000.0);
         REPORT.put("join_and_native_sync_from_first_client_tick_ms", (now - firstTick) / 1_000_000.0);
         check("native-pokedex-full-sync", ClientProgress.isSynchronized(), "Observed completed native Cobblemon progress sync");
+        check("native-seen-owned-sync", ClientProgress.read("cobblemon:bulbasaur") == DexData.Progress.SEEN
+            && ClientProgress.read("cobblemon:eevee") == DexData.Progress.CAUGHT
+            && ClientProgress.read("cobblemon:vulpix") == DexData.Progress.UNSEEN,
+            "Received native Bulbasaur SEEN, Eevee OWNED→CAUGHT and Vulpix UNREGISTERED→UNSEEN from the dedicated fixture");
         check("optional-server-channel", ClientData.supported(), "Dedicated fixture negotiated optional Unyielding Dex channel");
         var service = ClientRuntime.portraits();
         var idle = service.metrics();
@@ -141,7 +163,117 @@ public final class ClientSmoke {
                 "Cold run generated or reused installed artwork only after demand");
         }
         screenshotPending = "smoke-dex-" + PHASE + ".png";
+        move(Stage.SMALL_GUI);
+    }
+
+    private static void smallGui(Minecraft minecraft) {
+        if (screenshotPending != null) return;
+        if (smallResizeTick < 0) {
+            minecraft.getWindow().setWindowed(960, 720);
+            minecraft.options.guiScale().set(3);
+            minecraft.resizeDisplay();
+            smallResizeTick = stageTicks;
+            return;
+        }
+        var window = minecraft.getWindow();
+        boolean desiredSize = window.getGuiScaledWidth() == 320 && window.getGuiScaledHeight() == 240;
+        // Allow actual GLFW framebuffer callbacks and Screen.resize to settle.
+        if (stageTicks - smallResizeTick < 8 || (!desiredSize && stageTicks - smallResizeTick < 60)) return;
+        var screen = minecraft.screen;
+        REPORT.put("small_gui", Map.of("framebuffer_width", window.getWidth(), "framebuffer_height", window.getHeight(),
+            "gui_scale_setting", minecraft.options.guiScale().get(), "logical_width", window.getGuiScaledWidth(),
+            "logical_height", window.getGuiScaledHeight(), "native_window_resize", true));
+        check("small-gui-native-320x240", desiredSize && screen instanceof DexScreen
+            && screen.width == 320 && screen.height == 240,
+            "Actual 960×720 window at GUI scale3 must yield a 320×240 Dex screen");
+        List<AbstractWidget> widgets = new ArrayList<>();
+        if (screen != null) {
+            for (var child : screen.children()) if (child instanceof AbstractWidget widget && widget.visible) widgets.add(widget);
+        }
+        List<Map<String, Object>> bounds = new ArrayList<>();
+        List<String> failures = new ArrayList<>();
+        for (AbstractWidget widget : widgets) {
+            bounds.add(Map.of("label", widget.getMessage().getString(), "x", widget.getX(), "y", widget.getY(),
+                "width", widget.getWidth(), "height", widget.getHeight()));
+            if (screen == null || widget.getX() < 0 || widget.getY() < 0 || widget.getWidth() < 0 || widget.getHeight() < 0
+                || widget.getX() + widget.getWidth() > screen.width || widget.getY() + widget.getHeight() > screen.height) {
+                failures.add("Outside screen: " + widget.getMessage().getString());
+            }
+        }
+        for (int i = 0; i < widgets.size(); i++) {
+            var a = widgets.get(i);
+            for (int j = i + 1; j < widgets.size(); j++) {
+                var b = widgets.get(j);
+                if (a.getX() < b.getX() + b.getWidth() && a.getX() + a.getWidth() > b.getX()
+                    && a.getY() < b.getY() + b.getHeight() && a.getY() + a.getHeight() > b.getY()) {
+                    failures.add("Overlap: " + a.getMessage().getString() + " / " + b.getMessage().getString());
+                }
+            }
+        }
+        REPORT.put("small_gui_widget_bounds", bounds);
+        REPORT.put("small_gui_widget_issues", failures);
+        check("small-gui-controls-within-bounds-no-overlap", !widgets.isEmpty() && failures.isEmpty(),
+            "All visible interactive widgets fit the native resized screen without positive-area overlap");
+        screenshotPending = "smoke-dex-small-" + PHASE + ".png";
+        move(Stage.RESTORE_GUI);
+    }
+
+    private static void restoreGui(Minecraft minecraft) {
+        if (screenshotPending != null) return;
+        if (restoreResizeTick < 0) {
+            minecraft.getWindow().setWindowed(1000, 700);
+            minecraft.options.guiScale().set(2);
+            minecraft.resizeDisplay();
+            restoreResizeTick = stageTicks;
+            return;
+        }
+        var window = minecraft.getWindow();
+        boolean desiredSize = window.getGuiScaledWidth() == 500 && window.getGuiScaledHeight() == 350;
+        if (stageTicks - restoreResizeTick < 8 || (!desiredSize && stageTicks - restoreResizeTick < 60)) return;
+        if (!settled(ClientRuntime.portraits().metrics())) return;
+        check("normal-gui-restored", desiredSize && minecraft.screen instanceof DexScreen
+            && minecraft.screen.width == 500 && minecraft.screen.height == 350,
+            "Restored actual 1000×700 window at GUI scale2 before remaining verification");
+        move(Stage.NETWORK_SEEN);
+    }
+
+    private static void networkSeen() {
+        DexNetwork.Body body = ClientData.report("cobblemon:bulbasaur");
+        if (!terminal(body)) return;
+        REPORT.put("network_seen_reply", body);
+        check("network-seen-native-spawn-report", body.status().equals("OK") && body.report() != null
+            && body.report().source() == DexData.Source.NATIVE
+            && body.report().speciesId().equals("cobblemon:bulbasaur") && !body.report().rules().isEmpty(),
+            "Actual optional protocol disclosed native loaded conditions for a natively seen species");
+        move(Stage.NETWORK_HIDDEN);
+    }
+
+    private static void networkHidden() {
+        DexNetwork.Body body = ClientData.report("cobblemon:vulpix");
+        if (!terminal(body)) return;
+        REPORT.put("network_unseen_reply", body);
+        check("network-unseen-spawn-report-hidden", body.status().equals("HIDDEN") && body.report() == null,
+            "Actual server visibility policy withheld conditions for natively unseen Vulpix");
+        ClientData.filterBiome("jungle");
+        move(Stage.NETWORK_BIOME);
+    }
+
+    private static void networkBiome() {
+        DexNetwork.Body body = ClientData.biomeBody();
+        if (!terminal(body)) return;
+        REPORT.put("network_biome_reply", body);
+        check("network-biome-matches-respect-native-visibility", body.status().equals("OK")
+            && body.speciesIds().contains("cobblemon:bulbasaur")
+            && !body.speciesIds().contains("cobblemon:vulpix")
+            && body.speciesIds().stream().allMatch(id -> ClientProgress.read(id).seen()),
+            "Actual jungle biome response includes seen Bulbasaur and contains only natively seen/owned species");
+        ClientData.filterBiome("");
         move(Stage.VARIANTS);
+    }
+
+    private static boolean terminal(DexNetwork.Body body) {
+        if (body == null) return false;
+        return !body.status().equals("UNKNOWN") || body.note() == null || !body.note().startsWith("Loading");
     }
 
     private static void variants() {
@@ -234,7 +366,13 @@ public final class ClientSmoke {
 
     @SubscribeEvent
     public static void screenshot(RenderFrameEvent.Post event) {
-        if (!ENABLED || screenshotPending == null || stage == Stage.DONE) return;
+        if (!ENABLED || stage == Stage.DONE) return;
+        long now = System.nanoTime();
+        if (firstTick != 0 && lastFrame != 0) {
+            FRAME_INTERVALS.computeIfAbsent(stage, unused -> new FrameIntervals()).accept(now - lastFrame);
+        }
+        lastFrame = now;
+        if (screenshotPending == null) return;
         String filename = screenshotPending;
         screenshotPending = null;
         try (NativeImage image = Screenshot.takeScreenshot(Minecraft.getInstance().getMainRenderTarget())) {
@@ -272,6 +410,9 @@ public final class ClientSmoke {
         stage = Stage.DONE;
         REPORT.put("passed", !CHECKS.isEmpty() && CHECKS.stream().allMatch(check -> Boolean.TRUE.equals(check.get("passed"))));
         REPORT.put("elapsed_from_first_client_tick_ms", (System.nanoTime() - firstTick) / 1_000_000.0);
+        Map<String, Object> frameReports = new LinkedHashMap<>();
+        FRAME_INTERVALS.forEach((key, intervals) -> frameReports.put(key.name().toLowerCase(java.util.Locale.ROOT), intervals.report()));
+        REPORT.put("frame_intervals_by_stage", frameReports);
         try {
             Files.writeString(Path.of("smoke-client-" + PHASE + ".json"),
                 new GsonBuilder().setPrettyPrinting().create().toJson(REPORT));
@@ -280,5 +421,37 @@ public final class ClientSmoke {
             failure.printStackTrace();
         }
         Minecraft.getInstance().stop();
+    }
+
+    /** Bounded trace; maxima and aggregate counts retain every interval, including long stalls. */
+    private static final class FrameIntervals {
+        private final List<Double> samples = new ArrayList<>();
+        private long count, totalNanos, maximumNanos, over50ms, over100ms;
+
+        void accept(long nanos) {
+            if (nanos <= 0) return;
+            count++;
+            totalNanos += nanos;
+            maximumNanos = Math.max(maximumNanos, nanos);
+            if (nanos > 50_000_000) over50ms++;
+            if (nanos > 100_000_000) over100ms++;
+            if (samples.size() < 8192) samples.add(nanos / 1_000_000.0);
+        }
+
+        Map<String, Object> report() {
+            List<Double> ordered = new ArrayList<>(samples);
+            ordered.sort(Comparator.naturalOrder());
+            Map<String, Object> result = new LinkedHashMap<>();
+            result.put("interval_count", count);
+            result.put("sample_count", samples.size());
+            result.put("samples_truncated", count > samples.size());
+            result.put("p95_ms", ordered.isEmpty() ? 0 : ordered.get(Math.max(0, (int) Math.ceil(ordered.size() * .95) - 1)));
+            result.put("max_ms", maximumNanos / 1_000_000.0);
+            result.put("mean_ms", count == 0 ? 0 : totalNanos / 1_000_000.0 / count);
+            result.put("over_50_ms", over50ms);
+            result.put("over_100_ms", over100ms);
+            result.put("samples_ms", List.copyOf(samples));
+            return result;
+        }
     }
 }

@@ -24,10 +24,11 @@ client_dir.mkdir(exist_ok=True)
     "enforce-secure-profile=false", "max-players=2", "view-distance=2",
     "simulation-distance=2", "level-seed=424242", "difficulty=peaceful",
     "level-type=minecraft:flat", "spawn-protection=0", "max-tick-time=180000",
+    'generator-settings={"layers":[{"block":"minecraft:bedrock","height":1},{"block":"minecraft:dirt","height":2},{"block":"minecraft:grass_block","height":1}],"biome":"minecraft:plains"}',
     "motd=Disposable Unyielding Dex CI fixture", "enable-rcon=false",
 ]) + "\n")
 (client_dir / "options.txt").write_text("\n".join([
-    "version:3955", "guiScale:2", "renderDistance:2", "simulationDistance:2",
+    "version:3955", "guiScale:2", "renderDistance:2", "simulationDistance:5",
     "maxFps:60", "enableVsync:false", "graphicsMode:1", "narrator:0",
     "soundCategory_master:0.0", "onboardAccessibility:false", "lang:en_us",
 ]) + "\n")
@@ -44,7 +45,8 @@ def stop(process):
 
 def report(path):
     data = json.loads(path.read_text())
-    print(json.dumps(data, indent=2), flush=True)
+    summary = {key: value for key, value in data.items() if key != "frame_intervals_by_stage"}
+    print(json.dumps(summary, indent=2), flush=True)
     if not data.get("passed"):
         raise RuntimeError(f"Smoke verification failed: {path}")
     return data
