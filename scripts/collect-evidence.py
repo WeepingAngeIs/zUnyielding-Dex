@@ -18,6 +18,12 @@ scope = "Actual Minecraft 1.21.1 / NeoForge 21.1.249 / Cobblemon 1.8.4 client an
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
+def copied_metadata(target, relative):
+    # A source log can grow after copyfile returns. Describe the stable copied
+    # payload, using one byte read for both its digest and its size.
+    payload = target.read_bytes()
+    return {"file": relative.as_posix(), "sha256": hashlib.sha256(payload).hexdigest(), "bytes": len(payload)}
+
 def scenario(name):
     if "pack-custom-form" in name:
         return "Actual derived-pack Alloette Vex custom-form portrait through the Dex UI; see runtime READY/cache checks"
@@ -69,30 +75,39 @@ if (previous / "EVIDENCE.json").is_file():
     reused_baseline = {"run": prior["run"], "commit": prior["commit"],
                        "built_jars": prior["built_jars"], "directory": prefix.as_posix(),
                        "scope": "Original completed baseline, unit/server and targeted coexistence evidence; not rerun in this continuation."}
+    baseline_files = {}
     for original in prior["files"]:
         relative = Path(original["file"])
         source = (previous / relative).resolve()
-        if not source.is_relative_to(previous.resolve()) or not source.is_file() or digest(source) != original["sha256"]:
+        if not source.is_relative_to(previous.resolve()) or not source.is_file():
             raise RuntimeError("Invalid or changed baseline evidence file")
         target = destination / prefix / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, target)
-        files.append({**original, "file": (prefix / relative).as_posix(), "reused": True,
+        item = copied_metadata(target, prefix / relative)
+        if item["sha256"] != original["sha256"] or item["bytes"] != original["bytes"]:
+            raise RuntimeError("Copied baseline evidence differs from its original manifest")
+        baseline_files[original["file"]] = item
+        files.append({**original, **item, "reused": True,
                       "origin_run": prior["run"], "origin_commit": prior["commit"]})
     for name in ("EVIDENCE.json", "README.md"):
         source = previous / name
-        shutil.copyfile(source, destination / prefix / name)
-        files.append({"file": (prefix / name).as_posix(), "sha256": digest(source), "bytes": source.stat().st_size,
+        target = destination / prefix / name
+        shutil.copyfile(source, target)
+        files.append({**copied_metadata(target, prefix / name),
                       "reused": True, "origin_run": prior["run"], "origin_commit": prior["commit"]})
     for original in prior["captures"]:
-        captures.append({**original, "file": (prefix / original["file"]).as_posix(), "reused": True})
+        item = baseline_files[original["file"]]
+        if item["sha256"] != original["sha256"] or item["bytes"] != original["bytes"]:
+            raise RuntimeError("Baseline capture differs from its original file record")
+        captures.append({**original, **item, "reused": True})
 for pattern in patterns:
     for source in sorted(root.glob(pattern)):
         relative = source.relative_to(root)
         target = destination / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, target)
-        item = {"file": relative.as_posix(), "sha256": digest(source), "bytes": source.stat().st_size}
+        item = copied_metadata(target, relative)
         files.append(item)
         if source.suffix == ".png":
             phase = "coexistence" if "coexistence" in source.name else "warm / fresh JVM" if "warm" in source.name else "cold"
@@ -120,6 +135,7 @@ manifest = {
     "fullpack_runtime_outcome": os.environ.get("FULLPACK_RUNTIME_OUTCOME", "not attempted"),
     "delivery_gate": "The separate test JAR artifact is uploaded only when compilation, unit tests, baseline cold/warm client phases and targeted coexistence pass. The broader derived-pack attempt is reported separately and does not silently determine this gate.",
     "headless_evidence": "Unit tests and dedicated-server checks have logs/results and no screenshot. Client screenshots do not prove those headless checks.",
+    "log_snapshot_policy": "Logs are snapshots of the bytes copied during evidence collection. Processes may still flush their source logs during shutdown, so a snapshot can be a prefix. Hashes and byte sizes describe the copied payload, read once, rather than the later live source.",
     "privacy": "Only synthetic disposable fixture state. No user installation, player save, credentials or extracted artwork is included.",
     "captures": captures, "files": files,
 }
@@ -140,6 +156,7 @@ else:
 baseline_prefix = "baseline-46521807630/" if reused_baseline else ""
 lines += ["", "## Headless checks", "", manifest["headless_evidence"], "",
           f"Unit XML: `{baseline_prefix}build/test-results/test/`. Server results: `{baseline_prefix}run-smoke-server/smoke-server.json`.", "",
+          manifest["log_snapshot_policy"], "",
           "## Broader pack attempt", "",
           f"Preparation: **{manifest['fullpack_prepare_outcome'] or 'not attempted'}**. Runtime: **{manifest['fullpack_runtime_outcome'] or 'not attempted'}**.", "",
           "This separately reported attempt does not turn baseline results into full-pack evidence. See `build/fullpack-provenance.json` and the fullpack logs/results for its actual coverage and deviations.", "",

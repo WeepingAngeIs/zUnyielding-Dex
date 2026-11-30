@@ -42,6 +42,8 @@ MIB = 1024 * 1024
 MAX_FILE = 512 * MIB
 MAX_DOWNLOADS = 4 * 1024 * MIB
 MAX_OVERRIDES = 512 * MIB
+CLIENT_FML_CONFIG = "config/fml.toml"
+CLIENT_FML_CONFIG_SHA256 = "193037e1e6e973f79227f021ce47e09994752eadd28ad3867ccf08ef571086c2"
 
 # Explicit fixture differences, never presented as an exact full-pack reproduction.
 OMIT = {
@@ -916,6 +918,63 @@ def record_optimizer_candidates(report: dict, client_ids: set[str], budget: Budg
     policy["placement_changed_by_preparer"] = False
 
 
+def configure_client_early_window(archive: zipfile.ZipFile, report: dict, budget: Budget):
+    """Select the built-in context-negotiating provider only for this CI client."""
+    budget.remaining()
+    original = small_member(archive, "overrides/" + CLIENT_FML_CONFIG, MIB)
+    if hashlib.sha256(original).hexdigest() != CLIENT_FML_CONFIG_SHA256:
+        raise PreparationError("Archived client FML configuration differs from the reviewed source")
+    config = tomllib.loads(original.decode("utf-8"))
+    old = b'earlyWindowProvider = "drippy_early_window"'
+    if (original.count(old) != 1 or config.get("earlyWindowProvider") != "drippy_early_window"
+            or config.get("earlyWindowControl") is not True
+            or config.get("earlyWindowSkipGLVersions") != []):
+        raise PreparationError("Archived early-window settings differ from the reviewed values")
+    for run in RUNS:
+        target = run / CLIENT_FML_CONFIG
+        if (target.is_symlink() or not target.is_file() or target.stat().st_size != len(original)
+                or target.read_bytes() != original):
+            raise PreparationError("Original FML configuration was not safely staged on both sides")
+    effective = original.replace(old, b'earlyWindowProvider = "fmlearlywindow"')
+    expected = dict(config)
+    expected["earlyWindowProvider"] = "fmlearlywindow"
+    if tomllib.loads(effective.decode("utf-8")) != expected:
+        raise PreparationError("Client early-window change altered another FML setting")
+    target = RUNS[1] / CLIENT_FML_CONFIG
+    temporary = target.with_suffix(".toml.fixture.tmp")
+    with temporary.open("xb") as output:
+        output.write(effective)
+    temporary.replace(target)
+    effective_sha = hashlib.sha256(effective).hexdigest()
+    for row in report["overrides"]:
+        if row["path"] == CLIENT_FML_CONFIG:
+            row.pop("sha256", None)
+            row.pop("bytes", None)
+            row.update(status="modified_fixture", source_sha256=CLIENT_FML_CONFIG_SHA256,
+                       source_bytes=len(original), effective_by_side={
+                           "server": {"sha256": CLIENT_FML_CONFIG_SHA256, "bytes": len(original)},
+                           "client": {"sha256": effective_sha, "bytes": len(effective)}},
+                       reason="Only the client earlyWindowProvider changes to the built-in fmlearlywindow; all other FML settings and the server configuration retain their source bytes")
+    report["client_early_window_configuration"] = {
+        "archive_path": "overrides/" + CLIENT_FML_CONFIG, "runtime_path": CLIENT_FML_CONFIG,
+        "side": "client", "original_sha256": CLIENT_FML_CONFIG_SHA256,
+        "effective_sha256": effective_sha, "changed_setting": "earlyWindowProvider",
+        "original_value": "drippy_early_window", "effective_value": "fmlearlywindow",
+        "preserved_settings": {"earlyWindowControl": True, "earlyWindowSkipGLVersions": []},
+        "server_configuration_changed": False, "mod_artifact_changes": [],
+        "retained_drippy_module": {"project_id": 1390924, "file_id": 8552908,
+                                   "sha256": "7ea6fd30ccb87a6532c66af5472e7d8dccd1d66da944081fda8050701e232870"},
+        "primary_evidence_urls": [
+            "https://maven.neoforged.net/releases/net/neoforged/fancymodloader/earlydisplay/4.0.44/earlydisplay-4.0.44-sources.jar",
+            "https://maven.neoforged.net/releases/net/neoforged/fancymodloader/loader/4.0.44/loader-4.0.44-sources.jar",
+            "https://maven.neoforged.net/releases/net/neoforged/neoforge/21.1.249/neoforge-21.1.249-sources.jar"],
+        "reason": "The source requests an unavailable drippy early-window provider in this development launcher. FML's built-in provider negotiates a real supported OpenGL context and hands the same window to Minecraft. This CI setup choice does not spoof capabilities, patch renderer code or remove any renderer mod; actual initialized GL vendor/renderer/version remain runtime evidence",
+    }
+    report["generated_settings"].append(
+        "Client-only FML earlyWindowProvider drippy_early_window -> fmlearlywindow; all other FML settings, server config and original Drippy/ThreatenGL/Ixeris artifacts retained; real context negotiation without GL capability spoofing")
+    budget.remaining()
+
+
 def extract_overrides(archive: zipfile.ZipFile, report: dict, budget: Budget) -> set[str]:
     infos = [info for info in archive.infolist() if info.filename.startswith("overrides/") and not info.is_dir()]
     if len(infos) > 10_000 or sum(info.file_size for info in infos) > MAX_OVERRIDES:
@@ -992,6 +1051,7 @@ def extract_overrides(archive: zipfile.ZipFile, report: dict, budget: Budget) ->
         "Global Packs relative folder configuration retained; system-global folders forbidden",
         "Runner supplies localhost-only disposable world, low view/simulation distance and independent cache",
     ]
+    configure_client_early_window(archive, report, budget)
     return configure_optimizer(archive, report, budget)
 
 

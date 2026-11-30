@@ -47,6 +47,11 @@ reproduction of the user's current installation or supplied 1.0.15 archive:
   the original resource-pack order is retained from Default Options.
 - Shader archives are retained on the client, but shaders are explicitly disabled
   for the software-OpenGL fixture. The supplied pack already disables Iris shaders.
+- Only the client `config/fml.toml` changes `earlyWindowProvider` from
+  `drippy_early_window` to NeoForge's built-in `fmlearlywindow`, allowing genuine
+  supported-context negotiation in this development launcher. All other FML
+  settings, the server configuration and the original Drippy, ThreatenGL and
+  Ixeris artifacts remain unchanged. Original/effective hashes are recorded.
 - Mods Optimizer's `Database.allowRemoteDatabase` quoted string is changed from
   `"true"` to `"false"` in both disposable game directories. The archived database
   and override files remain byte-for-byte unchanged; this prevents an unrecorded
@@ -71,6 +76,42 @@ the other three retained artifacts by the same author, byte-matched to run
 class references. Actual NeoForge server/client startup must still succeed; any
 missing dependency or linkage error blocks runtime verification and must not be
 silently worked around by dropping another mod.
+
+## Client graphics setup
+
+Run13 passed the derived dedicated-server checks, then the client failed before
+opening a game window. Its configured `drippy_early_window` provider was unavailable
+in the development launcher, so FML used `NoVizFallback`. ThreatenGL requested
+OpenGL 4.6 immediately before GLFW returned error 65543 (`GLXBadFBConfig`). The
+successful baseline had negotiated a real 4.5 context after trying 4.6 on the
+runner's llvmpipe/Mesa renderer. The exact ThreatenGL artifact has no configurable
+OpenGL version setting.
+
+The fixture therefore changes only the client's early-window provider to
+`fmlearlywindow`. In [FML earlydisplay 4.0.44](https://maven.neoforged.net/releases/net/neoforged/fancymodloader/earlydisplay/4.0.44/earlydisplay-4.0.44-sources.jar),
+`DisplayWindow.name()` returns that provider name. It tries actual contexts from
+4.6 downward, records the obtained version with `glfwGetWindowAttrib`, and hands
+the successful existing window to Minecraft. It does not create another window
+during handoff. By contrast, [NeoForge 21.1.249's `NoVizFallback`](https://maven.neoforged.net/releases/net/neoforged/neoforge/21.1.249/neoforge-21.1.249-sources.jar)
+creates a new window using the current hints. This selects a supported loader
+path; it does not claim unsupported graphics capabilities or patch mod code.
+
+The archived `overrides/config/fml.toml` SHA-256 is
+`193037e1e6e973f79227f021ce47e09994752eadd28ad3867ccf08ef571086c2`.
+Preparation requires that pin and changes exactly one string in the client copy.
+`earlyWindowControl = true` and `earlyWindowSkipGLVersions = []` remain intact,
+and the server copy remains byte-for-byte original. The provenance's
+`client_early_window_configuration` records the source/effective hashes, setting,
+side, preserved values and source URLs; the override row records separate client
+and server effective hashes. `generated_settings` discloses the CI setup change.
+The original Drippy Early Loading Module, ThreatenGL and Ixeris JARs remain on the
+client. No extra mod exclusion, version-spoofing environment variable or skipped
+GL version is introduced.
+
+This configuration is a runtime candidate, not proof of a full-pack client pass.
+The initialized client must record its actual `GL_VENDOR`, `GL_RENDERER` and
+`GL_VERSION` and complete the remaining checks. A later ThreatenGL hint log alone
+does not establish the version of the already-created context.
 
 ## Dedicated-server placement
 

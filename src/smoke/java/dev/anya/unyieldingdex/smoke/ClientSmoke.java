@@ -99,6 +99,12 @@ public final class ClientSmoke {
             REPORT.put("phase", PHASE);
             REPORT.put("time", Instant.now().toString());
             REPORT.put("checks", CHECKS);
+            if (FULLPACK) REPORT.put("actual_graphics_backend", Map.of(
+                "version", String.valueOf(org.lwjgl.opengl.GL11.glGetString(org.lwjgl.opengl.GL11.GL_VERSION)),
+                "vendor", String.valueOf(org.lwjgl.opengl.GL11.glGetString(org.lwjgl.opengl.GL11.GL_VENDOR)),
+                "renderer", String.valueOf(org.lwjgl.opengl.GL11.glGetString(org.lwjgl.opengl.GL11.GL_RENDERER)),
+                "software_rendering_requested", "1".equals(System.getenv("LIBGL_ALWAYS_SOFTWARE")),
+                "scope", "Actual initialized client OpenGL context; not the generic fallback text in a failed-window crash report"));
             REPORT.put("scope", FULLPACK
                 ? "Unyielding-derived pack attempt plus original synthetic smoke fixtures. Accompanying CI provenance lists the exact source version, installed files and omissions; complete full-pack parity is not asserted."
                 : "Real GPU/client and local dedicated server with Cobblemon and one original synthetic data fixture; not the full Unyielding pack.");
