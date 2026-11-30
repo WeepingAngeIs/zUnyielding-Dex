@@ -442,6 +442,45 @@ safe Content-Disposition or final public download URL.
 
 ## Bounds and interpretation
 
+Run 46536802101 initialized the real Mesa/llvmpipe OpenGL 4.5 context and passed
+all eight client mod-activation checks, but the requested 6 GiB client heap ran
+out during pack resource/model loading before the Dex opened. Minecraft removed
+all 13 selected file resource packs in its fallback. The subsequent `WAIT_JOIN`
+timeout is not evidence of a missing native progress packet or an Origins UI
+dependency. No new image or Dex timing was produced by that attempt.
+
+The next fixture budget requests an 8 GiB client and retains the 3 GiB server.
+The two concurrent single-use Gradle daemons request at most 512 MiB each, with
+one worker per invocation and task parallelism disabled. This leaves nominal native/OS headroom within the
+[standard public Ubuntu runner's 16 GB](https://docs.github.com/en/actions/reference/runners/github-hosted-runners#standard-github-hosted-runners-for-public-repositories);
+it does not reserve or pay for a larger runner. The default game GC and asset-worker
+settings remain unchanged. Each JVM reports its actual maximum/committed/free heap;
+`build/smoke/fullpack-resource-budget.json` records bounded numeric host/cgroup and
+aggregate Java RSS samples, without command lines, environment values or heap dumps.
+
+The broader runtime has a 26-minute suite cap and a 15-minute client-process cap,
+always shortened by the existing 30-minute overall verification deadline. Client
+readiness separately observes world join, resource overlays and native progress;
+strict active-pack assertions cannot be waived by extending the wait. A failure
+capture, if an initialized framebuffer is available, is labeled as a failed stage
+and does not establish successful Dex or headless verification.
+
+After resources and native progress are ready, a CI-only helper can complete the
+original NeoOrigins 2.2.27 picker through its visible search, selection and Confirm
+widgets. The reviewed neutral initial choices are `neoorigins:human` and
+`neoorigins:class_nitwit`; Human's later evolution tiers can add powers. Their
+initial powers are empty, and the helper rejects other pre-existing choices or
+unknown layers. It requires the native server-synchronized `isHadAllOrigins` flag,
+not merely the presenter's optimistic local selection. Each selected screen and
+the completed native flow are captured before Dex work. These are explicitly
+onboarding images, not Dex timings. There is no direct packet/attachment write or
+forced screen close. The helper is excluded from the product JAR and only enabled
+in the disposable broader fixture. Its reviewed [native source tag](https://github.com/CyberDay1/NeoOrigins/tree/af467a3bc118f6bbc0970d68f7e03fa631d7e6f2)
+matches public artifact 1495375/8839526, SHA-256
+`731e35d0623207b32431026ca0bf3a69626ae2abc07ac9706245373d0fc9a0d7`.
+Runtime completion still needs its own report; source inspection is not proof that
+the onboarding or Dex checks passed.
+
 Preparation has an eight-minute maximum, at most eight download workers, a 512 MiB
 per-download limit and a 4 GiB aggregate transfer limit. It additionally stops by
 30 minutes after `.ci-verification-start`, reserving five minutes in the overall

@@ -45,9 +45,10 @@ import net.neoforged.neoforge.client.event.RenderFrameEvent;
 @EventBusSubscriber(modid = SmokeMod.ID, value = Dist.CLIENT)
 public final class ClientSmoke {
     private enum Stage {
-        WAIT_JOIN, FIRST_OPEN, SMALL_GUI, RESTORE_GUI, NETWORK_SEEN, NETWORK_HIDDEN, NETWORK_BIOME,
+        WAIT_WORLD, WAIT_RESOURCES, WAIT_NATIVE_PROGRESS, NATIVE_ORIGIN_ONBOARDING, FIRST_OPEN, SMALL_GUI, RESTORE_GUI,
+        NETWORK_SEEN, NETWORK_HIDDEN, NETWORK_BIOME,
         VARIANTS, COEXISTENCE_ART, UI_COEXISTENCE_ART, FULLPACK_ART, UI_FULLPACK_ART, FULLPACK_ART_REOPEN,
-        UI_SHINY, UI_ALTERNATE, UI_MISSING, UI_MAP, UI_RESTORE, WARM_OPEN, RELOAD, FINISH, DONE
+        UI_SHINY, UI_ALTERNATE, UI_MISSING, UI_MAP, UI_RESTORE, WARM_OPEN, RELOAD, FINISH, FAILURE_CAPTURE, DONE
     }
     private static final boolean ENABLED = Boolean.getBoolean("unyieldingdex.smoke.client");
     private static final String PHASE = switch (System.getProperty("unyieldingdex.smoke.phase", "cold")) {
@@ -63,13 +64,23 @@ public final class ClientSmoke {
     private static final Map<String, Object> REPORT = new LinkedHashMap<>();
     private static final List<Map<String, Object>> CHECKS = new ArrayList<>();
     private static final Map<Stage, FrameIntervals> FRAME_INTERVALS = new LinkedHashMap<>();
-    private static Stage stage = Stage.WAIT_JOIN;
+    private static final List<Map<String, Object>> READINESS_CHANGES = new ArrayList<>();
+    private static Stage stage = Stage.WAIT_WORLD;
     private static long firstTick;
     private static long stageStart;
     private static long lastFrame;
+    private static long worldObserved, nativeSyncObserved, lastMemorySample, peakObservedHeapUsed;
+    private static Readiness readiness;
     private static int stageTicks;
     private static int stableTicks;
     private static String screenshotPending;
+    private static String screenshotCompleted;
+    private static String screenshotFailed;
+    private static String failureScreenshot;
+    private static Stage firstFailedStage;
+    private static boolean failureCaptureAttempted;
+    private static NativeOriginOnboarding originOnboarding;
+    private static long nativeProgressReady;
     private static PortraitRequest normal, shiny, alolan, missing;
     private static long rendersBeforeReopen, rendersBeforeReload, diskBeforeReload, generationBeforeReload;
     private static CompletableFuture<Void> reload;
@@ -99,6 +110,13 @@ public final class ClientSmoke {
             REPORT.put("phase", PHASE);
             REPORT.put("time", Instant.now().toString());
             REPORT.put("checks", CHECKS);
+            REPORT.put("jvm_memory_initial", memorySnapshot(now));
+            REPORT.put("readiness_changes", READINESS_CHANGES);
+            REPORT.put("readiness_observation_scope", "Client-tick observations may lag server events or network callbacks while the render thread is busy. Player, level, resource overlay and native progress are observed independently; a screen is recorded without being dismissed or treated as a sync prerequisite.");
+            REPORT.put("readiness_timeout_seconds", Map.of("world", FULLPACK ? 360 : 240,
+                "resources", FULLPACK ? 300 : 240, "native_progress", 60, "other_stage", 240,
+                "native_origin_onboarding", 120, "native_origin_helper", 60, "failure_capture", 10,
+                "overall_scope", "The external CI process and suite watchdogs remain authoritative; the launcher records their configured bounds"));
             if (FULLPACK) REPORT.put("actual_graphics_backend", Map.of(
                 "version", String.valueOf(org.lwjgl.opengl.GL11.glGetString(org.lwjgl.opengl.GL11.GL_VERSION)),
                 "vendor", String.valueOf(org.lwjgl.opengl.GL11.glGetString(org.lwjgl.opengl.GL11.GL_VENDOR)),
@@ -139,20 +157,46 @@ public final class ClientSmoke {
                 if (!present) { finish(); return; }
             }
         }
-        if (now - stageStart > TIMEOUT_NANOS) {
-            check("stage-timeout", false, "Timed out in " + stage + "; screen="
-                + (minecraft.screen == null ? "none" : minecraft.screen.getClass().getName()));
-            finish();
-            return;
-        }
-        stageTicks++;
         try {
+            now = System.nanoTime();
+            observeReadiness(minecraft, now);
+            // A newly observed world gets its resource-loading budget before any
+            // old connection deadline is evaluated, even after a long blocked frame.
+            if (stage == Stage.WAIT_WORLD && readiness.joined()) {
+                REPORT.put("jvm_memory_world_joined", memorySnapshot(now));
+                move(Stage.WAIT_RESOURCES);
+            }
+            if (stage == Stage.FAILURE_CAPTURE) {
+                if (screenshotPending == null) complete();
+                else if (now - stageStart > 10_000_000_000L) {
+                    REPORT.put("failure_screenshot_status", "No rendered frame completed the requested capture within ten seconds");
+                    check("failure-screenshot-timeout", false, "No original framebuffer was captured before the bounded failure-capture deadline");
+                    screenshotPending = null;
+                    complete();
+                }
+                return;
+            }
+            long timeout = stageTimeoutNanos();
+            if (now - stageStart > timeout) {
+                REPORT.put("timeout_stage", stage.name());
+                REPORT.put("timeout_stage_elapsed_ms", (now - stageStart) / 1_000_000.0);
+                REPORT.put("timeout_stage_budget_ms", timeout / 1_000_000.0);
+                REPORT.put("timeout_predicates", readiness.snapshot(now));
+                REPORT.put("jvm_memory_at_timeout", memorySnapshot(now));
+                check("stage-timeout", false, "Timed out in " + stage + "; exact independently observed predicates and memory are recorded");
+                finish();
+                return;
+            }
+            stageTicks++;
             // This source set is excluded from the delivery JAR. Dismiss transient
             // first-run toasts through Minecraft itself, before a frame is drawn;
             // never alter a captured image or production notification behavior.
-            if (stage != Stage.WAIT_JOIN) minecraft.getToasts().clear();
+            if (!readinessStage()) minecraft.getToasts().clear();
             switch (stage) {
-                case WAIT_JOIN -> waitForJoin(minecraft, now);
+                case WAIT_WORLD -> { }
+                case WAIT_RESOURCES -> waitForResources(minecraft, now);
+                case WAIT_NATIVE_PROGRESS -> waitForNativeProgress(minecraft, now);
+                case NATIVE_ORIGIN_ONBOARDING -> nativeOriginOnboarding(minecraft, now);
                 case FIRST_OPEN -> firstOpen();
                 case SMALL_GUI -> smallGui(minecraft);
                 case RESTORE_GUI -> restoreGui(minecraft);
@@ -173,7 +217,7 @@ public final class ClientSmoke {
                 case WARM_OPEN -> warmOpen(minecraft);
                 case RELOAD -> resourceReload(minecraft);
                 case FINISH -> { if (screenshotPending == null && stageTicks > 5) finish(); }
-                case DONE -> { }
+                case FAILURE_CAPTURE, DONE -> { }
             }
         } catch (Throwable failure) {
             REPORT.put("failure", failure.getClass().getName() + ": " + failure.getMessage());
@@ -183,19 +227,39 @@ public final class ClientSmoke {
         }
     }
 
-    private static void waitForJoin(Minecraft minecraft, long now) {
-        if (minecraft.player == null || minecraft.level == null || minecraft.getOverlay() != null
-            || !ClientProgress.isSynchronized()) return;
-        REPORT.putIfAbsent("first_observed_native_full_sync_ms", (now - firstTick) / 1_000_000.0);
-        if (ClientProgress.read("cobblemon:bulbasaur") != DexData.Progress.SEEN
-            || ClientProgress.read("cobblemon:eevee") != DexData.Progress.CAUGHT
-            || ClientProgress.read("cobblemon:vulpix") != DexData.Progress.UNSEEN) return;
+    private static void waitForResources(Minecraft minecraft, long now) {
+        if (!readiness.joined()) {
+            check("world-retained-during-readiness", false, "The client lost its player or level after world connection");
+            finish();
+            return;
+        }
+        if (!readiness.overlayClear()) {
+            stableTicks = 0;
+            return;
+        }
+        if (++stableTicks < 5) return;
         if (FULLPACK && !fullpackProvenance.verifyClientResources("joined",
             minecraft.getResourceManager().listPacks().map(pack -> pack.packId()).toList(), REPORT, CHECKS)) {
             finish();
             return;
         }
-        REPORT.put("seeded_native_progress_confirmed_ms", (now - firstTick) / 1_000_000.0);
+        REPORT.put("joined_resources_ready_ms", (now - firstTick) / 1_000_000.0);
+        REPORT.put("joined_resources_ready_after_world_observed_ms", (now - worldObserved) / 1_000_000.0);
+        REPORT.put("jvm_memory_resources_ready", memorySnapshot(now));
+        move(Stage.WAIT_NATIVE_PROGRESS);
+    }
+
+    private static void waitForNativeProgress(Minecraft minecraft, long now) {
+        if (!readiness.joined()) {
+            check("world-retained-during-readiness", false, "The client lost its player or level while waiting for native progress");
+            finish();
+            return;
+        }
+        if (!readiness.overlayClear() || !readiness.seeded()) return;
+        nativeProgressReady = now;
+        REPORT.put("native_progress_ready_ms", (now - firstTick) / 1_000_000.0);
+        REPORT.put("native_progress_wait_after_resources_ms", (now - stageStart) / 1_000_000.0);
+        REPORT.put("jvm_memory_native_progress_ready", memorySnapshot(now));
         REPORT.put("join_and_native_sync_from_first_client_tick_ms", (now - firstTick) / 1_000_000.0);
         check("native-pokedex-full-sync", ClientProgress.isSynchronized(), "Observed completed native Cobblemon progress sync");
         check("native-seen-owned-sync", ClientProgress.read("cobblemon:bulbasaur") == DexData.Progress.SEEN
@@ -203,6 +267,46 @@ public final class ClientSmoke {
             && ClientProgress.read("cobblemon:vulpix") == DexData.Progress.UNSEEN,
             "Received native Bulbasaur SEEN, Eevee OWNED→CAUGHT and Vulpix UNREGISTERED→UNSEEN from the dedicated fixture");
         check("optional-server-channel", ClientData.supported(), "Dedicated fixture negotiated optional Unyielding Dex channel");
+        if (FULLPACK) {
+            originOnboarding = new NativeOriginOnboarding();
+            move(Stage.NATIVE_ORIGIN_ONBOARDING);
+            return;
+        }
+        openDexAfterReadiness(minecraft);
+    }
+
+    private static void nativeOriginOnboarding(Minecraft minecraft, long now) {
+        if (!readiness.joined()) {
+            check("world-retained-during-onboarding", false, "The client lost its player or level during native origin onboarding");
+            finish();
+            return;
+        }
+        if (!readiness.overlayClear()) return;
+        var result = originOnboarding.poll(minecraft, ClientSmoke::captureOnboarding);
+        REPORT.put("native_origin_onboarding", result.evidence());
+        if (result.failed()) {
+            check("native-origin-onboarding", false, "Native onboarding could not be verified; exact helper evidence is recorded");
+            finish();
+            return;
+        }
+        if (!result.complete()) return;
+        REPORT.put("native_origin_onboarding_ms", (now - stageStart) / 1_000_000.0);
+        check("native-origin-onboarding", true, "Completed the optional native onboarding path through visible controls and its authoritative completion state: " + result.status());
+        openDexAfterReadiness(minecraft);
+    }
+
+    private static boolean captureOnboarding(String label) {
+        String filename = "smoke-" + label + "-" + PHASE + ".png";
+        if (filename.equals(screenshotFailed)) throw new IllegalStateException("Native onboarding framebuffer capture failed: " + filename);
+        if (filename.equals(screenshotCompleted)) return true;
+        if (screenshotPending == null) screenshotPending = filename;
+        return false;
+    }
+
+    private static void openDexAfterReadiness(Minecraft minecraft) {
+        REPORT.put("ready_for_first_dex_open_ms", (System.nanoTime() - firstTick) / 1_000_000.0);
+        REPORT.put("onboarding_and_wait_after_native_progress_ready_ms",
+            (System.nanoTime() - nativeProgressReady) / 1_000_000.0);
         var service = ClientRuntime.portraits();
         var idle = service.metrics();
         REPORT.put("join_idle", idle);
@@ -233,6 +337,97 @@ public final class ClientSmoke {
         REPORT.put("first_dex_open_call_ms", (System.nanoTime() - openStart) / 1_000_000.0);
         check("dex-screen-opened", minecraft.screen instanceof DexScreen, "Real client screen initialized");
         move(Stage.FIRST_OPEN);
+    }
+
+    private static boolean readinessStage() {
+        return stage == Stage.WAIT_WORLD || stage == Stage.WAIT_RESOURCES || stage == Stage.WAIT_NATIVE_PROGRESS
+            || stage == Stage.NATIVE_ORIGIN_ONBOARDING;
+    }
+
+    private static long stageTimeoutNanos() {
+        return switch (stage) {
+            case WAIT_WORLD -> FULLPACK ? 360_000_000_000L : TIMEOUT_NANOS;
+            case WAIT_RESOURCES -> FULLPACK ? 300_000_000_000L : TIMEOUT_NANOS;
+            case WAIT_NATIVE_PROGRESS -> 60_000_000_000L;
+            case NATIVE_ORIGIN_ONBOARDING -> 120_000_000_000L;
+            default -> TIMEOUT_NANOS;
+        };
+    }
+
+    private static void observeReadiness(Minecraft minecraft, long now) {
+        Readiness observed = new Readiness(minecraft.player != null, minecraft.level != null,
+            minecraft.getOverlay() == null ? "none" : minecraft.getOverlay().getClass().getName(),
+            minecraft.screen == null ? "none" : minecraft.screen.getClass().getName(),
+            ClientProgress.isSynchronized(), ClientProgress.read("cobblemon:bulbasaur"),
+            ClientProgress.read("cobblemon:eevee"), ClientProgress.read("cobblemon:vulpix"));
+        double elapsed = (now - firstTick) / 1_000_000.0;
+        if (observed.playerPresent()) REPORT.putIfAbsent("first_observed_player_ms", elapsed);
+        if (observed.levelPresent()) REPORT.putIfAbsent("first_observed_level_ms", elapsed);
+        if (observed.joined()) {
+            if (worldObserved == 0) worldObserved = now;
+            REPORT.putIfAbsent("first_observed_world_join_ms", elapsed);
+            if (observed.overlayClear()) REPORT.putIfAbsent("first_observed_joined_overlay_clear_ms", elapsed);
+        }
+        if (!observed.overlayClear()) REPORT.putIfAbsent("first_observed_resource_overlay_ms", elapsed);
+        if (observed.nativeSynchronized()) {
+            if (nativeSyncObserved == 0) nativeSyncObserved = now;
+            REPORT.putIfAbsent("first_observed_native_full_sync_ms", elapsed);
+        }
+        if (worldObserved != 0 && nativeSyncObserved != 0) {
+            REPORT.putIfAbsent("native_sync_observed_relative_to_world_join_ms",
+                (nativeSyncObserved - worldObserved) / 1_000_000.0);
+        }
+        if (observed.seeded()) REPORT.putIfAbsent("seeded_native_progress_confirmed_ms", elapsed);
+        boolean changed = !observed.equals(readiness);
+        readiness = observed;
+        if (changed) {
+            if (READINESS_CHANGES.size() < 64) READINESS_CHANGES.add(observed.snapshot(now));
+            else REPORT.put("readiness_changes_truncated", true);
+        }
+        if (changed || now - lastMemorySample >= 1_000_000_000L) {
+            REPORT.put("last_readiness_observation", observed.snapshot(now));
+            REPORT.put("jvm_memory_latest", memorySnapshot(now));
+            lastMemorySample = now;
+        }
+    }
+
+    private record Readiness(boolean playerPresent, boolean levelPresent, String overlayClass, String screenClass,
+                             boolean nativeSynchronized, DexData.Progress bulbasaur,
+                             DexData.Progress eevee, DexData.Progress vulpix) {
+        boolean joined() { return playerPresent && levelPresent; }
+        boolean overlayClear() { return overlayClass.equals("none"); }
+        boolean seeded() {
+            return nativeSynchronized && bulbasaur == DexData.Progress.SEEN
+                && eevee == DexData.Progress.CAUGHT && vulpix == DexData.Progress.UNSEEN;
+        }
+
+        Map<String, Object> snapshot(long now) {
+            Map<String, Object> result = new LinkedHashMap<>();
+            result.put("stage", stage.name());
+            result.put("elapsed_from_first_client_tick_ms", (now - firstTick) / 1_000_000.0);
+            result.put("player_present", playerPresent);
+            result.put("level_present", levelPresent);
+            result.put("overlay_clear", overlayClear());
+            result.put("overlay_class", overlayClass);
+            result.put("screen_class", screenClass);
+            result.put("native_synchronized", nativeSynchronized);
+            result.put("bulbasaur", bulbasaur.name());
+            result.put("eevee", eevee.name());
+            result.put("vulpix", vulpix.name());
+            result.put("seeded_progress_matches", seeded());
+            return result;
+        }
+    }
+
+    private static Map<String, Object> memorySnapshot(long now) {
+        Runtime runtime = Runtime.getRuntime();
+        long total = runtime.totalMemory(), free = runtime.freeMemory(), used = total - free;
+        peakObservedHeapUsed = Math.max(peakObservedHeapUsed, used);
+        return Map.of("elapsed_from_first_client_tick_ms", (now - firstTick) / 1_000_000.0,
+            "max_heap_bytes", runtime.maxMemory(), "total_heap_bytes", total,
+            "free_committed_heap_bytes", free, "used_heap_bytes", used,
+            "peak_observed_used_heap_bytes", peakObservedHeapUsed,
+            "scope", "Runtime heap observations, not process RSS or a heap-allocation profile; peak is sampled at most once per second plus state transitions");
     }
 
     private static void firstOpen() {
@@ -720,8 +915,16 @@ public final class ClientSmoke {
         screenshotPending = null;
         try (NativeImage image = Screenshot.takeScreenshot(Minecraft.getInstance().getMainRenderTarget())) {
             image.writeToFile(Path.of(filename));
-            check("screenshot-" + filename, true, "Captured actual rendered client UI");
-        } catch (Exception failure) {
+            screenshotCompleted = filename;
+            if (filename.equals(failureScreenshot)) {
+                REPORT.put("failure_screenshot_status", "Captured original framebuffer at the failed stage; this is failure evidence, not a successful Dex UI assertion");
+            }
+            check("screenshot-" + filename, true, filename.equals(failureScreenshot)
+                ? "Captured original framebuffer after fixture failure; the failed checks remain failed"
+                : "Captured actual rendered client UI");
+        } catch (Throwable failure) {
+            screenshotFailed = filename;
+            if (filename.equals(failureScreenshot)) REPORT.put("failure_screenshot_status", "Capture failed: " + failure);
             check("screenshot-" + filename, false, failure.toString());
         }
     }
@@ -746,13 +949,45 @@ public final class ClientSmoke {
 
     private static void check(String id, boolean passed, String detail) {
         CHECKS.add(Map.of("id", id, "passed", passed, "detail", detail));
+        if (!passed && firstFailedStage == null) {
+            firstFailedStage = stage;
+            REPORT.put("first_failed_stage", stage.name());
+            REPORT.put("first_failed_check", id);
+        }
     }
 
     private static void finish() {
         if (stage == Stage.DONE) return;
+        boolean failed = CHECKS.stream().anyMatch(check -> !Boolean.TRUE.equals(check.get("passed")));
+        if (failed && !failureCaptureAttempted) {
+            failureCaptureAttempted = true;
+            Minecraft minecraft = Minecraft.getInstance();
+            long now = System.nanoTime();
+            REPORT.put("failed_finish_stage", stage.name());
+            if (readiness != null) REPORT.put("failure_predicates", readiness.snapshot(now));
+            REPORT.put("jvm_memory_at_failure", memorySnapshot(now));
+            if (minecraft.getWindow() != null && minecraft.getMainRenderTarget() != null
+                && minecraft.getWindow().getWidth() > 0 && minecraft.getWindow().getHeight() > 0) {
+                if (screenshotPending != null) REPORT.put("screenshot_interrupted_by_failure", screenshotPending);
+                failureScreenshot = "smoke-failure-" + stage.name().toLowerCase(java.util.Locale.ROOT).replace('_', '-')
+                    + "-" + PHASE + ".png";
+                REPORT.put("failure_screenshot", failureScreenshot);
+                REPORT.put("failure_screenshot_status", "Awaiting the next original rendered framebuffer; ten-second bounded wait");
+                screenshotPending = failureScreenshot;
+                move(Stage.FAILURE_CAPTURE);
+                return;
+            }
+            REPORT.put("failure_screenshot_status", "No initialized non-empty framebuffer was available");
+        }
+        complete();
+    }
+
+    private static void complete() {
+        if (stage == Stage.DONE) return;
         stage = Stage.DONE;
         REPORT.put("passed", !CHECKS.isEmpty() && CHECKS.stream().allMatch(check -> Boolean.TRUE.equals(check.get("passed"))));
         REPORT.put("elapsed_from_first_client_tick_ms", (System.nanoTime() - firstTick) / 1_000_000.0);
+        REPORT.put("jvm_memory_final", memorySnapshot(System.nanoTime()));
         Map<String, Object> frameReports = new LinkedHashMap<>();
         FRAME_INTERVALS.forEach((key, intervals) -> frameReports.put(key.name().toLowerCase(java.util.Locale.ROOT), intervals.report()));
         REPORT.put("frame_intervals_by_stage", frameReports);

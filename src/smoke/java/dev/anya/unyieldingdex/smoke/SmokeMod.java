@@ -50,6 +50,10 @@ public final class SmokeMod {
             : "Baseline Cobblemon dedicated server plus one original synthetic data fixture.");
         report.put("time", Instant.now().toString());
         report.put("checks", checks);
+        report.put("jvm_heap_at_server_ready_bytes", Map.of(
+            "max", Runtime.getRuntime().maxMemory(),
+            "committed", Runtime.getRuntime().totalMemory(),
+            "free_in_committed", Runtime.getRuntime().freeMemory()));
         long started = System.nanoTime();
         try {
             if (fullpack) {

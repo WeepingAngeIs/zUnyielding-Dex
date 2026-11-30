@@ -58,7 +58,10 @@ neoForge {
             if (fullPackSmoke) systemProperty 'production', 'true'
             if (fullPackSmoke) systemProperty 'unyieldingdex.smoke.provenance', file('build/fullpack-provenance.json').absolutePath
             systemProperty 'unyieldingdex.smoke.client', 'true'
-            jvmArgument(fullPackSmoke ? '-Xmx6G' : '-Xmx3G')
+            // Run14 exhausted the requested 6 GiB during whole-pack model baking,
+            // before opening the Dex. Keep the real selected packs and record the
+            // actual heap alongside bounded runner-memory samples in CI.
+            jvmArgument(fullPackSmoke ? '-Xmx8G' : '-Xmx3G')
         }
     }
 }

@@ -16,13 +16,64 @@ if os.environ.get("GITHUB_ACTIONS") != "true":
     raise SystemExit("This verification script runs in GitHub Actions only.")
 root = pathlib.Path.cwd()
 fullpack = "--fullpack" in sys.argv
-suite_deadline = time.monotonic() + (840 if fullpack else 900)
+suite_deadline = time.monotonic() + (1560 if fullpack else 900)
 budget_start = root / ".ci-verification-start"
 if budget_start.exists():
     remaining = 30 * 60 - (time.time() - float(budget_start.read_text().strip()))
     suite_deadline = min(suite_deadline, time.monotonic() + max(0, remaining))
 out = root / "build/smoke"
 out.mkdir(parents=True, exist_ok=True)
+resource_started = time.monotonic()
+resource_samples = []
+last_resource_sample = 0.0
+
+def sample_resources(phase, force=False):
+    """Bounded numeric diagnostics only; never collect argv, env, heaps or saves."""
+    global last_resource_sample
+    now = time.monotonic()
+    if not fullpack or (not force and now - last_resource_sample < 5):
+        return
+    last_resource_sample = now
+    sample = {"phase": phase, "elapsed_seconds": round(now - resource_started, 3)}
+    try:
+        wanted = {"MemTotal", "MemAvailable", "SwapTotal", "SwapFree"}
+        sample["host_kib"] = {key.rstrip(":"): int(value.split()[0])
+            for line in pathlib.Path("/proc/meminfo").read_text().splitlines()
+            for key, value in [line.split(":", 1)] if key in wanted}
+        java_rss = []
+        for status in pathlib.Path("/proc").glob("[0-9]*/status"):
+            try:
+                fields = dict(line.split(":", 1) for line in status.read_text().splitlines() if ":" in line)
+                if fields.get("Name", "").strip() == "java":
+                    java_rss.append(int(fields.get("VmRSS", "0 kB").split()[0]))
+            except (OSError, ValueError):
+                continue
+        sample["java_process_count"] = len(java_rss)
+        sample["java_rss_sum_kib"] = sum(java_rss)
+        sample["java_rss_descending_kib"] = sorted(java_rss, reverse=True)
+        cgroup = {}
+        for name in ("memory.current", "memory.max", "memory.swap.current", "memory.swap.max"):
+            path = pathlib.Path("/sys/fs/cgroup") / name
+            if path.is_file():
+                value = path.read_text().strip()
+                cgroup[name] = int(value) if value.isdecimal() else "max" if value == "max" else "unknown"
+        sample["cgroup_bytes"] = cgroup
+    except (OSError, ValueError) as failure:
+        sample["unavailable"] = type(failure).__name__
+    if len(resource_samples) < 400:
+        resource_samples.append(sample)
+    document = {
+        "scope": "Numeric resource samples from this disposable standard GitHub-hosted runner, not a user machine or isolated Dex allocation profile.",
+        "requested_heap_mib": {"client": 8192, "server": 3072, "each_concurrent_gradle_daemon": 512},
+        "effective_heap_evidence": "Runtime.maxMemory values in each client/server JSON; requested ceilings are not assumed to be actual allocations.",
+        "sample_interval_seconds": 5, "maximum_samples": 400, "samples": resource_samples,
+        "suite_cap_seconds": 1560, "client_process_cap_seconds": 900,
+        "overall_cap_seconds_since_verification_start": 1800,
+        "privacy": "No process arguments, environment values, heap dumps or player data collected.",
+    }
+    (out / "fullpack-resource-budget.json").write_text(json.dumps(document, indent=2) + "\n")
+
+sample_resources("before_server", force=True)
 server_dir = root / ("run-fullpack-server" if fullpack else "run-smoke-server")
 client_dir = root / ("run-fullpack-client" if fullpack else "run-smoke-client")
 server_dir.mkdir(exist_ok=True)
@@ -90,26 +141,36 @@ def coexistence_inputs():
 server = client = None
 try:
     with (out / ("fullpack-server-process.log" if fullpack else "server-process.log")).open("w") as log:
-        server_args = ["./gradlew", "--no-daemon", "-Dorg.gradle.jvmargs=-Xmx1G"]
+        gradle_heap = "-Dorg.gradle.jvmargs=-Xmx512m" if fullpack else "-Dorg.gradle.jvmargs=-Xmx1G"
+        gradle_bounds = ["--max-workers=1", "--no-parallel"] if fullpack else []
+        server_args = ["./gradlew", "--no-daemon", gradle_heap, *gradle_bounds]
         if fullpack:
             server_args.append("-Psmoke_phase=fullpack-server")
         server = subprocess.Popen([*server_args, "runSmokeServer"], stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
         ready = server_dir / "smoke-server.json"
         deadline = min(suite_deadline, time.monotonic() + (360 if fullpack else 300))
         while not ready.exists():
+            sample_resources("server_startup")
             if server.poll() is not None or time.monotonic() > deadline:
                 raise RuntimeError("Disposable server did not become ready; see server-process.log")
             time.sleep(1)
         report(ready)
+        sample_resources("server_ready", force=True)
         phases = ["fullpack-cold", "fullpack-warm"] if fullpack else ["cold", "warm", "coexistence"]
         for phase in phases:
             if phase == "coexistence":
                 coexistence_inputs()
             destination = client_dir / f"smoke-client-{phase}.json"
             with (out / f"client-{phase}-process.log").open("w") as client_log:
-                client = subprocess.Popen(["./gradlew", "--no-daemon", "-Dorg.gradle.jvmargs=-Xmx1G", f"-Psmoke_phase={phase}", "runSmokeClient"], stdout=client_log, stderr=subprocess.STDOUT, start_new_session=True)
+                client = subprocess.Popen(["./gradlew", "--no-daemon", gradle_heap, *gradle_bounds, f"-Psmoke_phase={phase}", "runSmokeClient"], stdout=client_log, stderr=subprocess.STDOUT, start_new_session=True)
                 try:
-                    code = client.wait(timeout=max(1, min(600 if fullpack else 360, suite_deadline - time.monotonic())))
+                    client_deadline = min(suite_deadline, time.monotonic() + (900 if fullpack else 360))
+                    while client.poll() is None:
+                        sample_resources(phase)
+                        if time.monotonic() >= client_deadline:
+                            raise subprocess.TimeoutExpired("runSmokeClient", 900 if fullpack else 360)
+                        time.sleep(1)
+                    code = client.returncode
                 except subprocess.TimeoutExpired:
                     stop(client)
                     raise RuntimeError(f"Client {phase} timed out; see CI client log")
@@ -119,6 +180,8 @@ try:
                 if code:
                     raise RuntimeError(f"Client {phase} did not exit cleanly: {code}")
                 client = None
+                sample_resources(phase + "_complete", force=True)
 finally:
     stop(client)
     stop(server)
+    sample_resources("after_cleanup", force=True)

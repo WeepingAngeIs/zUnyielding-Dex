@@ -25,6 +25,10 @@ def copied_metadata(target, relative):
     return {"file": relative.as_posix(), "sha256": hashlib.sha256(payload).hexdigest(), "bytes": len(payload)}
 
 def scenario(name):
+    if "failure-" in name:
+        return "Actual client framebuffer at a failed fixture stage; diagnostic only, not a passing Dex or headless test"
+    if "origin-onboarding" in name or "native-origin-" in name:
+        return "Actual native NeoOrigins onboarding of the disposable synthetic CI player; not a Dex performance result"
     if "pack-custom-form" in name:
         return "Actual derived-pack Alloette Vex custom-form portrait through the Dex UI; see runtime READY/cache checks"
     if "coexistence-new-art" in name:
@@ -54,6 +58,7 @@ patterns = [
     "run-smoke-client/logs/latest.log",
     "build/smoke/*-process.log",
     "build/smoke/coexistence-inputs.json",
+    "build/smoke/fullpack-resource-budget.json",
     "build/fullpack-provenance.json",
     "run-fullpack-client/smoke-*.png",
     "run-fullpack-client/smoke-client-*.json",
@@ -167,6 +172,8 @@ for jar in jars:
 lines += ["", manifest["delivery_gate"], "", "Every captured file's SHA-256 is recorded in `EVIDENCE.json`.", "",
           "## Earlier evidence retained", "",
           "[Run 46516732329](https://github.com/WeepingAngeIs/zUnyielding-Dex/actions/runs/46516732329) has passing unit/server and early native-client checks, followed by a fixture form-lookup failure. It has no Dex screenshot. This evidence is retained rather than recreated as a visual demo.", "",
+          "[Run 46535065752](https://github.com/WeepingAngeIs/zUnyielding-Dex/actions/runs/46535065752) passed the broader server checks but could not create the client GL window; no new screenshot. Its copied server-log snapshot has a disclosed manifest discrepancy in `docs/RESULTS.md`; subsequent collectors hash the copied payload.", "",
+          "[Run 46536802101](https://github.com/WeepingAngeIs/zUnyielding-Dex/actions/runs/46536802101) initialized real OpenGL 4.5 and passed client mod checks, then exhausted the Java heap during pack resource loading before opening the Dex. Minecraft dropped selected file packs; no new screenshot or valid Dex timing. Its 55 payload hashes match. These earlier results are linked, not reclassified as this run's results.", "",
           manifest["privacy"], ""]
 (destination / "README.md").write_text("\n".join(lines))
 if os.environ.get("GITHUB_STEP_SUMMARY") and "FULLPACK_RUNTIME_OUTCOME" in os.environ:
