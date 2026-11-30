@@ -101,12 +101,14 @@ public final class DexScreen extends Screen {
         rebuildRows(); rebuildDetails();
     }
     private void rebuildRows() {
+        String focusedId = getFocused() instanceof Row row ? row.entry.id() : null;
         for (var row : rows) removeWidget(row);
         rows.clear();
         int start = page * rowCount, end = Math.min(filtered.size(), start + rowCount);
         for (int i = start; i < end; i++) {
             var row = new Row(12, 102 + (i - start) * ROW_HEIGHT, listWidth, ROW_HEIGHT - 2, filtered.get(i));
             rows.add(addRenderableWidget(row));
+            if (row.entry.id().equals(focusedId)) setFocused(row);
         }
         if (previous != null) previous.active = page > 0;
         if (next != null) next.active = end < filtered.size();
@@ -179,7 +181,7 @@ public final class DexScreen extends Screen {
     @Override public void tick() {
         ticks++;
         if (ClientData.revision() != lastRevision) { lastRevision = ClientData.revision(); applyFilters(false); }
-        if (ticks % 20 == 0) { updateProgress(); if (progressIndex != 0) applyFilters(false); updateFormButtons(); }
+        if (ticks % 20 == 0) { updateProgress(); if (progressIndex != 0) applyFilters(false); updateFormButtons(); for (var row : rows) row.updateAccessibleText(); }
     }
     private void updateProgress() {
         seenCount = caughtCount = 0;
@@ -254,7 +256,11 @@ public final class DexScreen extends Screen {
         Row(int x, int y, int w, int h, DexData.SpeciesEntry entry) {
             super(x, y, w, h, Component.literal(entry.displayName() + ", " + String.join(", ", entry.types()) + ", " + progressLabel(ClientProgress.read(entry.id()))));
             this.entry = entry;
-            setTooltip(Tooltip.create(Component.literal(entry.id() + " · " + entry.forms().size() + " forms · " + progressLabel(ClientProgress.read(entry.id())))));
+            updateAccessibleText();
+        }
+        void updateAccessibleText() {
+            setMessage(Component.literal(entry.displayName() + ", " + String.join(", ", entry.types()) + ", " + progressLabel(ClientProgress.read(entry.id()))));
+            setTooltip(Tooltip.create(Component.literal(entry.displayName() + " · " + entry.id() + " · " + entry.forms().size() + " forms · " + progressLabel(ClientProgress.read(entry.id())))));
         }
         @Override public void onPress() { select(entry); }
         @Override protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {

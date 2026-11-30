@@ -156,10 +156,9 @@ public final class PortraitService implements AutoCloseable {
     public void pump() {
         if (closed || isPaused() || minecraft.getOverlay() != null) return;
         long now = System.nanoTime();
-        if (now < nextWork) return;
-        nextWork = now + WORK_INTERVAL_NANOS;
-        Handle capture = pollFresh(captures, now);
+        Handle capture = now >= nextWork ? pollFresh(captures, now) : null;
         if (capture != null) {
+            nextWork = now + WORK_INTERVAL_NANOS;
             long started = System.nanoTime();
             try {
                 NativeImage image = ModelPortraitCapture.capture(capture.request, IMAGE_SIZE);
@@ -169,6 +168,7 @@ public final class PortraitService implements AutoCloseable {
                     worker.execute(() -> {
                         try (image) {
                             if (!isCurrent(capture)) return;
+                            if (!hasVisiblePixel(image)) throw new IOException("Model produced no visible artwork");
                             byte[] png = image.asByteArray();
                             persist(capture, png);
                             ready(capture, png);
@@ -183,14 +183,18 @@ public final class PortraitService implements AutoCloseable {
             }
             return;
         }
-        Handle preparation = pollFresh(preparations, now);
-        if (preparation == null) return;
-        try {
-            PortraitAssets.Description description = PortraitAssets.resolve(preparation.request, List.copyOf(providers));
-            ResourceManager resourceSnapshot = resources;
-            worker.execute(() -> prepare(preparation, description, resourceSnapshot));
-        } catch (RuntimeException | LinkageError failure) {
-            fail(preparation, failure);
+        // Warm PNG reads are inexpensive and may fill a visible page promptly; only model
+        // captures use the 100 ms throttle. Both queues remain independently bounded.
+        for (int count = 0; count < 2 && worker.getQueue().size() < 8; count++) {
+            Handle preparation = pollFresh(preparations, now);
+            if (preparation == null) return;
+            try {
+                PortraitAssets.Description description = PortraitAssets.resolve(preparation.request, List.copyOf(providers));
+                ResourceManager resourceSnapshot = resources;
+                worker.execute(() -> prepare(preparation, description, resourceSnapshot));
+            } catch (RuntimeException | LinkageError failure) {
+                fail(preparation, failure);
+            }
         }
     }
 
@@ -289,8 +293,16 @@ public final class PortraitService implements AutoCloseable {
                         source.getPixelRGBA(Math.min(width - 1, x * width / drawWidth),
                                 Math.min(height - 1, y * height / drawHeight)));
             }
+            if (!hasVisiblePixel(normalized)) throw new IOException("Installed sprite contains no visible artwork");
             return normalized.asByteArray();
         }
+    }
+
+    private static boolean hasVisiblePixel(NativeImage image) {
+        for (int y = 0; y < image.getHeight(); y++) for (int x = 0; x < image.getWidth(); x++) {
+            if ((image.getPixelRGBA(x, y) >>> 24) != 0) return true;
+        }
+        return false;
     }
 
     private void ready(Handle handle, byte[] png) {

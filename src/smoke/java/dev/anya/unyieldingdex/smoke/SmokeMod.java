@@ -81,6 +81,12 @@ public final class SmokeMod {
             "No collapsing distinct namespaces or duplicate IDs");
         check(checks, "forms-have-types", catalog.stream().allMatch(entry -> !entry.forms().isEmpty()
             && entry.forms().stream().allMatch(form -> !form.types().isEmpty())), "Loaded standard and alternate forms retain types");
+        var custom = catalog.stream().filter(entry -> entry.id().equals("unyieldingdex_smoke:cache_testmon")).findFirst();
+        check(checks, "custom-namespace-form", custom.isPresent() && custom.get().forms().stream()
+            .anyMatch(form -> form.name().equals("Smoke") && form.types().contains("ghost") && form.aspects().contains("smoke")),
+            "Synthetic data-pack species and form retain namespace, aspect and changed type");
+        check(checks, "untranslated-name-fallback", custom.isPresent() && custom.get().displayName().equals("Cache Testmon"),
+            "An addon without translations displays its loaded species name");
 
         var pool = CobblemonSpawnPools.INSTANCE.getWORLD_SPAWN_POOL();
         report.put("native_pool_entries", pool.getDetails().size());
@@ -152,6 +158,15 @@ public final class SmokeMod {
         }
         check(checks, "unknown-biome-tag-empty", CobblemonData.serverMatchesBiome("#unyieldingdex:no_such_tag").isEmpty(),
             "Unknown tags do not fall back to guesses or all species");
+        var customReport = CobblemonData.serverSpawnReport("unyieldingdex_smoke:cache_testmon");
+        check(checks, "custom-spawn-from-loaded-pack", customReport.source() == DexData.Source.NATIVE
+            && customReport.rules().size() == 1
+            && customReport.rules().getFirst().id().equals("unyieldingdex-smoke-cache-testmon"),
+            "Report reads the enabled synthetic pack entry from the active native pool");
+        check(checks, "native-dimension-time-weather", customReport.rules().stream().flatMap(rule -> rule.conditions().stream())
+            .anyMatch(clause -> "minecraft:overworld".equals(clause.fields().get("Dimensions"))
+                && "false".equals(clause.fields().get("Raining")) && clause.fields().containsKey("Time ticks")),
+            "False weather requirements and loaded time/dimension constraints are preserved");
         CobblemonData.invalidateSpawnIndex();
         check(checks, "reload-index-invalidation", CobblemonData.serverSpawnReport("cobblemon:bulbasaur").equals(bulbasaur),
             "Explicit invalidation safely reconstructs the live index");

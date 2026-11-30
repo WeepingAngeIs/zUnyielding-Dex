@@ -27,6 +27,7 @@ public final class MapVisibilityPolicy {
     }
 
     public static boolean permits(Context context) {
+        if (context == null || context.currentTick() < 0 || context.evidenceExpiresAtTick() < 0) return false;
         if (context.serverPermission() != Evidence.ALLOWED
                 || context.speciesSeen() != Evidence.ALLOWED
                 || !context.entityCurrentlyTracked() || !context.entityVisible()

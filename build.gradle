@@ -6,17 +6,48 @@ group = 'dev.anya.unyieldingdex'
 version = mod_version
 base { archivesName = 'unyielding-dex' }
 java { toolchain.languageVersion = JavaLanguageVersion.of(21); withSourcesJar() }
+sourceSets {
+    smoke {
+        compileClasspath += sourceSets.main.output
+        runtimeClasspath += sourceSets.main.output
+    }
+}
+configurations {
+    smokeImplementation.extendsFrom implementation
+    smokeRuntimeOnly.extendsFrom runtimeOnly
+}
 repositories {
     mavenCentral()
     maven { url = 'https://api.modrinth.com/maven'; content { includeGroup 'maven.modrinth' } }
 }
 neoForge {
     version = neo_version
-    runs {
-        client { client() }
-        server { server(); programArgument '--nogui' }
+    addModdingDependenciesTo sourceSets.smoke
+    mods {
+        unyieldingdex { sourceSet sourceSets.main }
+        unyieldingdex_smoke { sourceSet sourceSets.smoke }
     }
-    mods { unyieldingdex { sourceSet sourceSets.main } }
+    runs {
+        client { client(); loadedMods = [mods.unyieldingdex] }
+        server { server(); programArgument '--nogui'; loadedMods = [mods.unyieldingdex] }
+        smokeServer {
+            server()
+            sourceSet = sourceSets.smoke
+            gameDirectory = file('run-smoke-server')
+            programArgument '--nogui'
+            systemProperty 'unyieldingdex.smoke.keepAlive', 'true'
+            jvmArgument '-Xmx2G'
+        }
+        smokeClient {
+            client()
+            sourceSet = sourceSets.smoke
+            gameDirectory = file('run-smoke-client')
+            programArguments.addAll '--quickPlayMultiplayer', '127.0.0.1:25565', '--width', '1000', '--height', '700'
+            systemProperty 'unyieldingdex.smoke.phase', providers.gradleProperty('smoke_phase').getOrElse('cold')
+            systemProperty 'unyieldingdex.smoke.client', 'true'
+            jvmArgument '-Xmx3G'
+        }
+    }
 }
 dependencies {
     implementation "maven.modrinth:cobblemon:${cobblemon_version_id}"

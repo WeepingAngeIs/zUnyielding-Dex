@@ -12,7 +12,7 @@ jobs:
   build:
     # Standard GitHub-hosted runner; this repository is public. No larger/paid runner.
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -20,8 +20,15 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
       - name: Compile and run verification
-        run: ./gradlew --no-daemon clean build
+        run: ./gradlew --no-daemon clean build smokeClasses
+      - name: Disposable dedicated server and cold / warm client
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          ALSOFT_DRIVERS: 'null'
+        run: xvfb-run -a -s '-screen 0 1280x800x24' python3 scripts/ci-smoke.py
       - name: Record exact test artifact
         if: success()
         run: |
@@ -44,5 +51,11 @@ jobs:
           path: |
             build/reports/tests/
             build/test-results/
+            build/smoke/
+            run-smoke-server/smoke-server.json
+            run-smoke-client/smoke-client-*.json
+            run-smoke-client/smoke-*.png
+            run-smoke-server/logs/latest.log
+            run-smoke-client/logs/latest.log
           if-no-files-found: ignore
           retention-days: 30

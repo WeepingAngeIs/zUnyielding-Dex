@@ -1,0 +1,20 @@
+{
+  "enabled": true,
+  "spawns": [
+    {
+      "id": "unyieldingdex-smoke-cache-testmon",
+      "pokemon": "unyieldingdex_smoke:cache_testmon form=Smoke",
+      "type": "pokemon",
+      "spawnablePositionType": "grounded",
+      "bucket": "common",
+      "level": "5-10",
+      "weight": 1.0,
+      "condition": {
+        "biomes": ["minecraft:plains"],
+        "dimensions": ["minecraft:overworld"],
+        "timeRange": "day",
+        "isRaining": false
+      }
+    }
+  ]
+}

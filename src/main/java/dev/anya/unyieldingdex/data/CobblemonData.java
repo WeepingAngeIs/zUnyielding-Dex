@@ -28,6 +28,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import kotlin.ranges.IntRange;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.TagKey;
@@ -66,7 +67,7 @@ public final class CobblemonData {
             forms.put(normal.getName(), form(normal));
             for (FormData candidate : species.getForms()) forms.put(candidate.getName(), form(candidate));
             entries.add(new DexData.SpeciesEntry(species.getResourceIdentifier().toString(),
-                species.getTranslatedName().getString(), species.getTranslationKey(),
+                Component.translatableWithFallback(species.getTranslationKey(), species.getName()).getString(), species.getTranslationKey(),
                 species.getNationalPokedexNumber(), types(species.getTypes()),
                 List.copyOf(forms.values()), species.getImplemented()));
         }

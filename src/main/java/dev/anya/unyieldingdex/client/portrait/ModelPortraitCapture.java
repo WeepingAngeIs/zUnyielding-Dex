@@ -11,9 +11,9 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexSorting;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.Screenshot;
 import net.minecraft.resources.ResourceLocation;
 import org.joml.Matrix4f;
+import org.joml.Matrix4fStack;
 import org.joml.Quaternionf;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
@@ -48,9 +48,9 @@ final class ModelPortraitCapture {
         float[] shaderColor = RenderSystem.getShaderColor().clone();
         Matrix4f projection = new Matrix4f(RenderSystem.getProjectionMatrix());
         VertexSorting sorting = RenderSystem.getVertexSorting();
-        PoseStack modelView = RenderSystem.getModelViewStack();
+        Matrix4fStack modelView = RenderSystem.getModelViewStack();
         TextureTarget target = null;
-        modelView.pushPose();
+        modelView.pushMatrix();
         try {
             // Flush before changing targets so callers never capture a pending GUI batch.
             minecraft.renderBuffers().bufferSource().endBatch();
@@ -66,22 +66,35 @@ final class ModelPortraitCapture {
             RenderSystem.disableCull();
             RenderSystem.setShaderColor(1, 1, 1, 1);
             RenderSystem.setProjectionMatrix(new Matrix4f().setOrtho(0, size, size, 0, 1000, 21000), VertexSorting.ORTHOGRAPHIC_Z);
-            modelView.setIdentity();
+            modelView.identity();
             modelView.translate(0, 0, -11000);
             RenderSystem.applyModelViewMatrix();
             PoseStack pose = new PoseStack();
             pose.translate(size / 2.0, size / 34.0, 0);
             Quaternionf rotation = new Quaternionf().rotationXYZ((float) Math.toRadians(13),
                     (float) Math.toRadians(35), 0);
-            PokemonGuiUtilsKt.drawProfilePokemon(ResourceLocation.parse(request.speciesId()), pose,
-                    rotation, PoseType.PROFILE, PortraitAssets.state(request), 0.0f,
-                    size / 3.0222f, ProfileTransformType.PROFILE, false, false,
-                    1, 1, 1, 1, 0, 0, 13);
-            minecraft.renderBuffers().bufferSource().endBatch();
-            return Screenshot.takeScreenshot(target);
+            RenderSystem.runAsFancy(() -> {
+                PokemonGuiUtilsKt.drawProfilePokemon(ResourceLocation.parse(request.speciesId()), pose,
+                        rotation, PoseType.PROFILE, PortraitAssets.state(request), 0.0f,
+                        size / 3.0222f, ProfileTransformType.PROFILE, false, false,
+                        1, 1, 1, 1, 0, 0, 13);
+                minecraft.renderBuffers().bufferSource().endBatch();
+            });
+            NativeImage image = new NativeImage(size, size, false);
+            try {
+                RenderSystem.bindTexture(target.getColorTextureId());
+                // Standard screenshots force alpha opaque. Portraits must retain the
+                // transparent target background so UI and map icons have no black square.
+                image.downloadTexture(0, false);
+                image.flipY();
+                return image;
+            } catch (RuntimeException | Error failure) {
+                image.close();
+                throw failure;
+            }
         } finally {
             minecraft.renderBuffers().bufferSource().endBatch();
-            modelView.popPose();
+            modelView.popMatrix();
             RenderSystem.applyModelViewMatrix();
             RenderSystem.setProjectionMatrix(projection, sorting);
             if (target != null) target.destroyBuffers();

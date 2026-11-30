@@ -44,7 +44,12 @@ final class PortraitAssets {
                 .append(species.getForm(state.getCurrentAspects()).getBaseScale());
         for (var layer : resolver.getResolvedLayers(state)) {
             if (layer.getTexture() != null) textures.add(layer.getTexture().invoke(state));
-            parameters.append('|').append(layer.getName()).append(':').append(layer.getTint())
+            var tint = layer.getTint();
+            parameters.append('|').append(layer.getName()).append(':')
+                    .append(Integer.toHexString(Float.floatToIntBits(tint.x))).append(',')
+                    .append(Integer.toHexString(Float.floatToIntBits(tint.y))).append(',')
+                    .append(Integer.toHexString(Float.floatToIntBits(tint.z))).append(',')
+                    .append(Integer.toHexString(Float.floatToIntBits(tint.w)))
                     .append(':').append(layer.getEmissive()).append(':').append(layer.getTranslucent())
                     .append(':').append(layer.getTranslucent_cull());
             if (layer.getScrolling() != null) parameters.append(':')

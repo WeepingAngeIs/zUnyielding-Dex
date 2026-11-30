@@ -22,12 +22,14 @@ import net.minecraft.server.packs.resources.ResourceManager;
 /**
  * Lazy resource metadata index. It never renders or reads the roster on join. Only the
  * selected model, poser, textures, and referenced animation groups are hashed on the worker.
- * The active resource-pack order and resolved model identifiers are part of every key.
+ * ResourceManager selects each winning resource using the active pack stack. Hashing those
+ * resolved bytes records effective precedence without invalidating for unrelated packs or
+ * unstable server-pack identifiers when the actual artwork is byte-identical.
  */
 final class AssetFingerprintIndex {
     private static final int MAX_FILE_BYTES = 4 * 1024 * 1024;
     private static final long MAX_REQUEST_BYTES = 32L * 1024 * 1024;
-    private static final Pattern ANIMATION = Pattern.compile("bedrock(?:_stateful)?\\s*\\(\\s*['\"]([^'\"]+)['\"]");
+    private static final Pattern ANIMATION = Pattern.compile("bedrock(?:_[a-z_]+)?\\s*\\(\\s*['\"]([^'\"]+)['\"]");
     private final ResourceManager manager;
     private Map<ResourceLocation, Resource> bedrock;
     private final Map<String, List<ResourceLocation>> byFile = new HashMap<>();
@@ -43,10 +45,8 @@ final class AssetFingerprintIndex {
 
     String fingerprint(PortraitAssets.Description assets) throws IOException {
         MessageDigest hash = sha();
-        put(hash, "assets-v3");
+        put(hash, "assets-v4");
         put(hash, codeVersion);
-        // Pack order is significant even when two packs expose equal resource names.
-        manager.listPacks().forEach(pack -> put(hash, pack.packId()));
         put(hash, assets.species().toString());
         put(hash, assets.effectiveParameters());
         if (assets.model() != null) put(hash, assets.model().toString());
@@ -80,9 +80,8 @@ final class AssetFingerprintIndex {
         if (dependencies.size() > 256) throw new IOException("Too many portrait dependencies");
         long total = 0;
         for (var id : dependencies.stream().sorted().toList()) {
-            var resource = manager.getResource(id).orElseThrow(() -> new IOException("Missing artwork " + id));
+            manager.getResource(id).orElseThrow(() -> new IOException("Missing artwork " + id));
             put(hash, id.toString());
-            put(hash, resource.sourcePackId());
             byte[] digest = digest(id);
             hash.update(digest);
             total += resourceSizes.getOrDefault(id, 0);

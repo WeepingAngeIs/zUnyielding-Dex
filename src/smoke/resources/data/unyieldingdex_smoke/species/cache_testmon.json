@@ -1,0 +1,23 @@
+{
+  "name": "Cache Testmon",
+  "nationalPokedexNumber": 30001,
+  "implemented": false,
+  "primaryType": "fairy",
+  "abilities": ["runaway"],
+  "moves": ["1:tackle"],
+  "baseStats": {
+    "hp": 50,
+    "attack": 50,
+    "defence": 50,
+    "special_attack": 50,
+    "special_defence": 50,
+    "speed": 50
+  },
+  "forms": [
+    {
+      "name": "Smoke",
+      "aspects": ["smoke"],
+      "primaryType": "ghost"
+    }
+  ]
+}
