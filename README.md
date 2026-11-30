@@ -69,7 +69,9 @@ Entries are checksummed, versioned and atomically published; partial/corrupt dat
 not used as a ready portrait.
 
 Defaults: 96×96 portraits, 128 resident textures, 256 MiB managed disk space, 64 pending
-requests, one I/O worker, at most one new model capture per 100 ms, and 90-day disk age.
+requests, one I/O worker, at most one new model capture job per 100 ms, and 90-day disk age.
+Each job frames the visible artwork with transparent margins and at most two native
+draws (the second is a smaller retry only if an oversized form touches the capture edge).
 Memory/disk limits are configurable in `unyieldingdex-client.toml`. A capture-frequency
 limit is not a guarantee about the duration of a heavy model render on every GPU.
 Reload cancels generation, pauses capture and re-resolves requested assets. Unchanged

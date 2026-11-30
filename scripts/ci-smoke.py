@@ -40,6 +40,7 @@ client_dir.mkdir(exist_ok=True)
     "version:3955", "guiScale:2", "renderDistance:2", "simulationDistance:5",
     "maxFps:60", "enableVsync:false", "graphicsMode:1", "narrator:0",
     "soundCategory_master:0.0", "onboardAccessibility:false", "lang:en_us",
+    "tutorialStep:none", "joinedFirstServer:true", "hideBundleTutorial:true", "skipMultiplayerWarning:true",
 ]) + "\n")
 if fullpack:
     provenance = json.loads((root / "build/fullpack-provenance.json").read_text())

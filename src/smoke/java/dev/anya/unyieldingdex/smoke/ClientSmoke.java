@@ -74,6 +74,7 @@ public final class ClientSmoke {
     private static long rendersBeforeReopen, rendersBeforeReload, diskBeforeReload, generationBeforeReload;
     private static CompletableFuture<Void> reload;
     private static int smallResizeTick = -1, restoreResizeTick = -1;
+    private static int smallScaleTick = -1, restoreScaleTick = -1;
     private static Stage configuredUi;
     private static MapApiEvidenceScreen mapEvidence;
     private static long rendersBeforeMap;
@@ -100,6 +101,7 @@ public final class ClientSmoke {
             REPORT.put("pack_provenance_reference", System.getProperty("unyieldingdex.smoke.provenance", "Accompanying CI artifact manifest"));
             REPORT.put("frame_interval_scope", "Wall-clock intervals between rendered frames, including vsync, tick work and resource waits; not isolated GPU times. Per-stage p95 uses at most the first 8192 samples; count, mean and maximum include every observed interval.");
             REPORT.put("fixture_seed_scope", "Before opening, this fixture waits for deliberately seeded native SEEN/OWNED records. First observed native sync and seeded-progress confirmation are reported separately.");
+            REPORT.put("screenshot_scope", "Actual rendered framebuffer captures with no pixel alteration. During this CI-only UI fixture, Minecraft's native transient toast queue is cleared so first-run tutorial, chat-security and social notifications do not cover the Dex controls.");
             Map<String, String> loadedMods = new java.util.TreeMap<>();
             ModList.get().getMods().forEach(mod -> loadedMods.put(mod.getModId(), mod.getVersion().toString()));
             REPORT.put("loaded_mod_versions", loadedMods);
@@ -120,6 +122,10 @@ public final class ClientSmoke {
         }
         stageTicks++;
         try {
+            // This source set is excluded from the delivery JAR. Dismiss transient
+            // first-run toasts through Minecraft itself, before a frame is drawn;
+            // never alter a captured image or production notification behavior.
+            if (stage != Stage.WAIT_JOIN) minecraft.getToasts().clear();
             switch (stage) {
                 case WAIT_JOIN -> waitForJoin(minecraft, now);
                 case FIRST_OPEN -> firstOpen();
@@ -234,15 +240,30 @@ public final class ClientSmoke {
         if (screenshotPending != null) return;
         if (smallResizeTick < 0) {
             minecraft.getWindow().setWindowed(960, 720);
-            minecraft.options.guiScale().set(3);
-            minecraft.resizeDisplay();
             smallResizeTick = stageTicks;
             return;
         }
         var window = minecraft.getWindow();
+        if (smallScaleTick < 0) {
+            // The option's legal maximum depends on the current framebuffer. GLFW
+            // applies setWindowed asynchronously: setting 3 at the old 700px height
+            // would clamp it to 2. Wait for the actual framebuffer before changing it.
+            if (window.getWidth() != 960 || window.getHeight() != 720) {
+                if (stageTicks - smallResizeTick > 120) {
+                    check("small-gui-framebuffer-resize", false,
+                        "Requested 960×720 framebuffer, observed " + window.getWidth() + "×" + window.getHeight());
+                    finish();
+                }
+                return;
+            }
+            minecraft.options.guiScale().set(3);
+            minecraft.resizeDisplay();
+            smallScaleTick = stageTicks;
+            return;
+        }
         boolean desiredSize = window.getGuiScaledWidth() == 320 && window.getGuiScaledHeight() == 240;
         // Allow actual GLFW framebuffer callbacks and Screen.resize to settle.
-        if (stageTicks - smallResizeTick < 8 || (!desiredSize && stageTicks - smallResizeTick < 60)) return;
+        if (stageTicks - smallScaleTick < 8 || (!desiredSize && stageTicks - smallScaleTick < 60)) return;
         var screen = minecraft.screen;
         REPORT.put("small_gui", Map.of("framebuffer_width", window.getWidth(), "framebuffer_height", window.getHeight(),
             "gui_scale_setting", minecraft.options.guiScale().get(), "logical_width", window.getGuiScaledWidth(),
@@ -286,14 +307,26 @@ public final class ClientSmoke {
         if (screenshotPending != null) return;
         if (restoreResizeTick < 0) {
             minecraft.getWindow().setWindowed(1000, 700);
-            minecraft.options.guiScale().set(2);
-            minecraft.resizeDisplay();
             restoreResizeTick = stageTicks;
             return;
         }
         var window = minecraft.getWindow();
+        if (restoreScaleTick < 0) {
+            if (window.getWidth() != 1000 || window.getHeight() != 700) {
+                if (stageTicks - restoreResizeTick > 120) {
+                    check("normal-gui-framebuffer-restore", false,
+                        "Requested 1000×700 framebuffer, observed " + window.getWidth() + "×" + window.getHeight());
+                    finish();
+                }
+                return;
+            }
+            minecraft.options.guiScale().set(2);
+            minecraft.resizeDisplay();
+            restoreScaleTick = stageTicks;
+            return;
+        }
         boolean desiredSize = window.getGuiScaledWidth() == 500 && window.getGuiScaledHeight() == 350;
-        if (stageTicks - restoreResizeTick < 8 || (!desiredSize && stageTicks - restoreResizeTick < 60)) return;
+        if (stageTicks - restoreScaleTick < 8 || (!desiredSize && stageTicks - restoreScaleTick < 60)) return;
         if (!settled(ClientRuntime.portraits().metrics())) return;
         check("normal-gui-restored", desiredSize && minecraft.screen instanceof DexScreen
             && minecraft.screen.width == 500 && minecraft.screen.height == 350,

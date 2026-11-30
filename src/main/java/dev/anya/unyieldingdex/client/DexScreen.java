@@ -219,6 +219,9 @@ public final class DexScreen extends Screen {
         if (!ClientProgress.isSynchronized()) return;
         for (var entry : catalog) { var p = ClientProgress.read(entry.id()); if (p.seen()) seenCount++; if (p.caught()) caughtCount++; }
     }
+    // Screen.render invokes this before rendering widgets. Our gradient is already
+    // drawn below; the vanilla blur at that point would blur our text and portraits.
+    @Override public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) { }
     @Override public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         graphics.fillGradient(0, 0, width, height, 0xf515182b, 0xf5231839);
         graphics.drawString(font, title, 12, 12, TEXT, false);
@@ -230,13 +233,17 @@ public final class DexScreen extends Screen {
         String resultText = filtered.size() + " / " + catalog.size() + " species";
         if (biomeStatus != null && !biomeStatus.status().equals("OK")) resultText = biomeStatus.note();
         else if (!note.isEmpty()) resultText = note;
-        graphics.drawString(font, shortText(resultText, width - 24), 12, 84, MUTED, false);
+        String pageLabel = (page + 1) + " / " + Math.max(1, (filtered.size() + rowCount - 1) / rowCount);
+        boolean compactFooter = width < 380;
+        int summaryWidth = width - 24 - (compactFooter ? font.width(pageLabel) + 12 : 0);
+        graphics.drawString(font, shortText(resultText, summaryWidth), 12, 84, MUTED, false);
+        if (compactFooter) graphics.drawString(font, pageLabel, width - 12 - font.width(pageLabel), 84, MUTED, false);
         if (filtered.isEmpty()) {
             var empty = font.split(Component.literal(catalog.isEmpty() ? "The server has not supplied a species registry yet." : "No matches. Clear filters to browse all species."), listWidth - 8);
             int y = 108; for (var line : empty) { graphics.drawString(font, line, 16, y, MUTED, false); y += 11; }
         }
         if (selected != null) renderSelected(graphics, mouseX, mouseY);
-        graphics.drawString(font, (page + 1) + " / " + Math.max(1, (filtered.size() + rowCount - 1) / rowCount), 130, height - 20, MUTED, false);
+        if (!compactFooter) graphics.drawString(font, pageLabel, 130, height - 20, MUTED, false);
         super.render(graphics, mouseX, mouseY, partialTick);
     }
     private void renderSelected(GuiGraphics g, int mouseX, int mouseY) {

@@ -54,44 +54,37 @@ final class ModelPortraitCapture {
         try {
             // Flush before changing targets so callers never capture a pending GUI batch.
             minecraft.renderBuffers().bufferSource().endBatch();
-            target = new TextureTarget(size, size, true, Minecraft.ON_OSX);
+            // The native list profile uses a 25-pixel slot and total scale 11.25,
+            // leaving space around the model. Capture at twice our output
+            // resolution with a generous guard, then frame the actual artwork.
+            int captureSize = size * 4;
+            target = new TextureTarget(captureSize, captureSize, true, Minecraft.ON_OSX);
             target.setClearColor(0, 0, 0, 0);
             RenderSystem.disableScissor();
-            target.clear(Minecraft.ON_OSX);
-            target.bindWrite(true);
             RenderSystem.enableDepthTest();
             RenderSystem.depthMask(true);
             RenderSystem.enableBlend();
             RenderSystem.defaultBlendFunc();
             RenderSystem.disableCull();
             RenderSystem.setShaderColor(1, 1, 1, 1);
-            RenderSystem.setProjectionMatrix(new Matrix4f().setOrtho(0, size, size, 0, 1000, 21000), VertexSorting.ORTHOGRAPHIC_Z);
+            RenderSystem.setProjectionMatrix(new Matrix4f().setOrtho(0, captureSize, captureSize, 0, 1000, 21000), VertexSorting.ORTHOGRAPHIC_Z);
             modelView.identity();
             modelView.translate(0, 0, -11000);
             RenderSystem.applyModelViewMatrix();
-            PoseStack pose = new PoseStack();
-            pose.translate(size / 2.0, size / 34.0, 0);
-            Quaternionf rotation = new Quaternionf().rotationXYZ((float) Math.toRadians(13),
-                    (float) Math.toRadians(35), 0);
-            RenderSystem.runAsFancy(() -> {
-                PokemonGuiUtilsKt.drawProfilePokemon(ResourceLocation.parse(request.speciesId()), pose,
-                        rotation, PoseType.PROFILE, PortraitAssets.state(request), 0.0f,
-                        size / 3.0222f, ProfileTransformType.PROFILE, false, false,
-                        1, 1, 1, 1, 0, 0, 13);
-                minecraft.renderBuffers().bufferSource().endBatch();
-            });
-            NativeImage image = new NativeImage(size, size, false);
-            try {
-                RenderSystem.bindTexture(target.getColorTextureId());
-                // Standard screenshots force alpha opaque. Portraits must retain the
-                // transparent target background so UI and map icons have no black square.
-                image.downloadTexture(0, false);
-                image.flipY();
-                return image;
-            } catch (RuntimeException | Error failure) {
-                image.close();
-                throw failure;
+            for (int attempt = 0; attempt < 2; attempt++) {
+                float profileSize = size * (attempt == 0 ? 2.0f : 1.0f);
+                try (NativeImage image = render(request, target, captureSize, profileSize)) {
+                    Bounds bounds = bounds(image);
+                    if (bounds == null) throw new IllegalStateException("Model rendered no visible artwork");
+                    // An oversized custom form gets one bounded retry. Never turn
+                    // clipped edge pixels into an apparently complete portrait.
+                    if (bounds.left() > 1 && bounds.top() > 1
+                            && bounds.right() < captureSize - 2 && bounds.bottom() < captureSize - 2) {
+                        return fit(image, bounds, size);
+                    }
+                }
             }
+            throw new IllegalStateException("Model exceeds the bounded portrait frame");
         } finally {
             minecraft.renderBuffers().bufferSource().endBatch();
             modelView.popMatrix();
@@ -116,4 +109,71 @@ final class ModelPortraitCapture {
             Lighting.setupFor3DItems();
         }
     }
+
+    private static NativeImage render(PortraitRequest request, TextureTarget target, int captureSize, float profileSize) {
+        target.clear(Minecraft.ON_OSX);
+        target.bindWrite(true);
+        PoseStack pose = new PoseStack();
+        pose.translate(captureSize / 2.0, (captureSize - profileSize) / 2.0 + profileSize / 25.0, 0);
+        Quaternionf rotation = new Quaternionf().rotationXYZ((float) Math.toRadians(13),
+                (float) Math.toRadians(35), 0);
+        RenderSystem.runAsFancy(() -> {
+            PokemonGuiUtilsKt.drawProfilePokemon(ResourceLocation.parse(request.speciesId()), pose,
+                    rotation, PoseType.PROFILE, PortraitAssets.state(request), 0.0f,
+                    profileSize * 11.25f / 25.0f, ProfileTransformType.PROFILE, false, false,
+                    1, 1, 1, 1, 0, 0, 13);
+            Minecraft.getInstance().renderBuffers().bufferSource().endBatch();
+        });
+        NativeImage image = new NativeImage(captureSize, captureSize, false);
+        try {
+            RenderSystem.bindTexture(target.getColorTextureId());
+            // Standard screenshots force alpha opaque. Keep the transparent
+            // target background for both the Dex and optional map icons.
+            image.downloadTexture(0, false);
+            image.flipY();
+            return image;
+        } catch (RuntimeException | Error failure) {
+            image.close();
+            throw failure;
+        }
+    }
+
+    private static Bounds bounds(NativeImage image) {
+        int left = image.getWidth(), top = image.getHeight(), right = -1, bottom = -1;
+        for (int y = 0; y < image.getHeight(); y++) for (int x = 0; x < image.getWidth(); x++) {
+            if ((image.getPixelRGBA(x, y) >>> 24) == 0) continue;
+            left = Math.min(left, x);
+            top = Math.min(top, y);
+            right = Math.max(right, x);
+            bottom = Math.max(bottom, y);
+        }
+        return right < 0 ? null : new Bounds(left, top, right, bottom);
+    }
+
+    private static NativeImage fit(NativeImage source, Bounds bounds, int size) {
+        NativeImage output = new NativeImage(size, size, true);
+        try {
+            for (int y = 0; y < size; y++) for (int x = 0; x < size; x++) output.setPixelRGBA(x, y, 0);
+            int width = bounds.right() - bounds.left() + 1;
+            int height = bounds.bottom() - bounds.top() + 1;
+            int available = size - 2 * Math.max(2, size / 16);
+            double scale = (double) available / Math.max(width, height);
+            int drawWidth = Math.max(1, (int) Math.round(width * scale));
+            int drawHeight = Math.max(1, (int) Math.round(height * scale));
+            int left = (size - drawWidth) / 2, top = (size - drawHeight) / 2;
+            // Nearest sampling preserves the locally installed model's pixel-art
+            // textures. The ordinary capture has enough pixels to downsample.
+            for (int y = 0; y < drawHeight; y++) for (int x = 0; x < drawWidth; x++) {
+                int sourceX = bounds.left() + Math.min(width - 1, (int) ((x + 0.5) * width / drawWidth));
+                int sourceY = bounds.top() + Math.min(height - 1, (int) ((y + 0.5) * height / drawHeight));
+                output.setPixelRGBA(left + x, top + y, source.getPixelRGBA(sourceX, sourceY));
+            }
+            return output;
+        } catch (RuntimeException | Error failure) {
+            output.close();
+            throw failure;
+        }
+    }
+
+    private record Bounds(int left, int top, int right, int bottom) { }
 }

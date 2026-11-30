@@ -31,7 +31,8 @@ import org.slf4j.LoggerFactory;
 /**
  * The single portrait path for the Dex and optional maps. Construction and joining do not
  * render anything. Only visible callers request work. Disk hashing/PNG encoding run on one
- * bounded worker; at most one model is captured per 100 ms on the render thread.
+ * bounded worker; at most one capture job starts per 100 ms on the render thread.
+ * Each job draws the model once, with at most one smaller retry for oversized artwork.
  */
 public final class PortraitService implements AutoCloseable {
     public static final int IMAGE_SIZE = 96;
@@ -39,7 +40,8 @@ public final class PortraitService implements AutoCloseable {
     private static final long WORK_INTERVAL_NANOS = 100_000_000L;
     private static final long STALE_REQUEST_NANOS = 2_000_000_000L;
     private static final Logger LOGGER = LoggerFactory.getLogger("UnyieldingDex/Portraits");
-    private static final String RENDERER_VERSION = "cobblemon-profile-v3";
+    private static final String MODEL_RENDERER_VERSION = "cobblemon-profile-v4-alpha-frame";
+    private static final String INSTALLED_SPRITE_VERSION = "cobblemon-profile-v3";
 
     public enum Status { LOADING, READY, MISSING }
     public record Metrics(long requests, long memoryHits, long diskHits, long rendered,
@@ -162,11 +164,15 @@ public final class PortraitService implements AutoCloseable {
             nextWork = now + WORK_INTERVAL_NANOS;
             long started = System.nanoTime();
             try {
-                NativeImage image = ModelPortraitCapture.capture(capture.request, IMAGE_SIZE);
+                NativeImage image;
+                try {
+                    image = ModelPortraitCapture.capture(capture.request, IMAGE_SIZE);
+                } finally {
+                    long captureElapsed = System.nanoTime() - started;
+                    captureNanos.addAndGet(captureElapsed);
+                    maximumCaptureNanos.accumulateAndGet(captureElapsed, Math::max);
+                }
                 rendered.incrementAndGet();
-                long captureElapsed = System.nanoTime() - started;
-                captureNanos.addAndGet(captureElapsed);
-                maximumCaptureNanos.accumulateAndGet(captureElapsed, Math::max);
                 try {
                     worker.execute(() -> {
                         try (image) {
@@ -225,7 +231,8 @@ public final class PortraitService implements AutoCloseable {
             }
             String fingerprint = assetIndex.fingerprint(description);
             handle.key = new CacheKey(handle.request.speciesId(), handle.request.form(),
-                    handle.request.aspects(), handle.request.shiny(), fingerprint, RENDERER_VERSION,
+                    handle.request.aspects(), handle.request.shiny(), fingerprint,
+                    description.sprite() == null ? MODEL_RENDERER_VERSION : INSTALLED_SPRITE_VERSION,
                     Map.of("size", Integer.toString(IMAGE_SIZE), "yaw", "35", "pitch", "13", "frame", "0"));
             PersistentSpriteCache disk = diskCache();
             if (disk != null) {
