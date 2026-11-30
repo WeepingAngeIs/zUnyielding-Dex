@@ -46,7 +46,7 @@ import net.neoforged.neoforge.client.event.RenderFrameEvent;
 public final class ClientSmoke {
     private enum Stage {
         WAIT_JOIN, FIRST_OPEN, SMALL_GUI, RESTORE_GUI, NETWORK_SEEN, NETWORK_HIDDEN, NETWORK_BIOME,
-        VARIANTS, COEXISTENCE_ART, UI_COEXISTENCE_ART,
+        VARIANTS, COEXISTENCE_ART, UI_COEXISTENCE_ART, FULLPACK_ART, UI_FULLPACK_ART, FULLPACK_ART_REOPEN,
         UI_SHINY, UI_ALTERNATE, UI_MISSING, UI_MAP, UI_RESTORE, WARM_OPEN, RELOAD, FINISH, DONE
     }
     private static final boolean ENABLED = Boolean.getBoolean("unyieldingdex.smoke.client");
@@ -81,6 +81,10 @@ public final class ClientSmoke {
     private static PortraitRequest coexistenceArt;
     private static PortraitService.Metrics beforeCoexistenceArt;
     private static int coexistencePeakQueued;
+    private static FullpackProvenance fullpackProvenance;
+    private static PortraitRequest fullpackArt;
+    private static PortraitService.Metrics beforeFullpackArt, beforeFullpackArtReopen;
+    private static int fullpackPeakQueued;
 
     private ClientSmoke() {}
 
@@ -105,6 +109,21 @@ public final class ClientSmoke {
             Map<String, String> loadedMods = new java.util.TreeMap<>();
             ModList.get().getMods().forEach(mod -> loadedMods.put(mod.getModId(), mod.getVersion().toString()));
             REPORT.put("loaded_mod_versions", loadedMods);
+            if (FULLPACK) {
+                long gateStart = System.nanoTime();
+                try {
+                    fullpackProvenance = FullpackProvenance.load();
+                    boolean verified = fullpackProvenance.verifyMods("client", REPORT, CHECKS);
+                    REPORT.put("fullpack_activation_gate_ms", (System.nanoTime() - gateStart) / 1_000_000.0);
+                    if (!verified) { finish(); return; }
+                } catch (Exception failure) {
+                    REPORT.put("fullpack_activation_gate_ms", (System.nanoTime() - gateStart) / 1_000_000.0);
+                    REPORT.put("failure", failure.getClass().getName() + ": " + failure.getMessage());
+                    check("fullpack-provenance-inspection", false, failure.toString());
+                    finish();
+                    return;
+                }
+            }
             if (PHASE.equals("coexistence")) {
                 boolean present = "2.32.18".equals(loadedMods.get("cobbledex_rei_emi_jei"))
                     && "0.1.0-beta.2".equals(loadedMods.get("cobbledex_sprite_optimizer"))
@@ -137,6 +156,9 @@ public final class ClientSmoke {
                 case VARIANTS -> variants();
                 case COEXISTENCE_ART -> coexistenceArt();
                 case UI_COEXISTENCE_ART -> uiEvidence(minecraft, coexistenceArt, "coexistence-new-art", Stage.UI_SHINY);
+                case FULLPACK_ART -> fullpackArt();
+                case UI_FULLPACK_ART -> uiEvidence(minecraft, fullpackArt, "pack-custom-form", Stage.FULLPACK_ART_REOPEN);
+                case FULLPACK_ART_REOPEN -> fullpackArtReopen(minecraft);
                 case UI_SHINY -> uiEvidence(minecraft, shiny, "shiny", Stage.UI_ALTERNATE);
                 case UI_ALTERNATE -> uiEvidence(minecraft, alolan, "alternate", Stage.UI_MISSING);
                 case UI_MISSING -> uiEvidence(minecraft, missing, "missing", Stage.UI_MAP);
@@ -162,6 +184,11 @@ public final class ClientSmoke {
         if (ClientProgress.read("cobblemon:bulbasaur") != DexData.Progress.SEEN
             || ClientProgress.read("cobblemon:eevee") != DexData.Progress.CAUGHT
             || ClientProgress.read("cobblemon:vulpix") != DexData.Progress.UNSEEN) return;
+        if (FULLPACK && !fullpackProvenance.verifyClientResources("joined",
+            minecraft.getResourceManager().listPacks().map(pack -> pack.packId()).toList(), REPORT, CHECKS)) {
+            finish();
+            return;
+        }
         REPORT.put("seeded_native_progress_confirmed_ms", (now - firstTick) / 1_000_000.0);
         REPORT.put("join_and_native_sync_from_first_client_tick_ms", (now - firstTick) / 1_000_000.0);
         check("native-pokedex-full-sync", ClientProgress.isSynchronized(), "Observed completed native Cobblemon progress sync");
@@ -397,7 +424,7 @@ public final class ClientSmoke {
         check("pause-prevents-new-queue-work", service.metrics().queued() == beforePause.queued(),
             "Paused service does not enqueue an unrequested portrait");
         service.setPaused(false);
-        move(PHASE.equals("coexistence") ? Stage.COEXISTENCE_ART : Stage.UI_SHINY);
+        move(PHASE.equals("coexistence") ? Stage.COEXISTENCE_ART : FULLPACK ? Stage.FULLPACK_ART : Stage.UI_SHINY);
     }
 
     private static void coexistenceArt() {
@@ -439,6 +466,76 @@ public final class ClientSmoke {
             && metrics.missing() == beforeCoexistenceArt.missing(),
             "Single-species probe produced at most one queued/resident portrait and no full-roster Dex work");
         move(Stage.UI_COEXISTENCE_ART);
+    }
+
+    private static void fullpackArt() {
+        var service = ClientRuntime.portraits();
+        if (fullpackArt == null) {
+            var species = find(CobblemonData.catalog(), "cobblemon:alloette");
+            var forms = species.forms().stream().filter(form -> form.aspects().contains("vex"))
+                .sorted(Comparator.comparingInt(form -> form.aspects().size())).toList();
+            REPORT.put("fullpack_custom_species_forms", species.forms());
+            if (forms.isEmpty()) throw new IllegalStateException("Loaded Alloette has no form with the pack's vex aspect");
+            var form = forms.getFirst();
+            fullpackArt = new PortraitRequest(species.id(), form.name(), form.aspects(), false);
+            beforeFullpackArt = service.metrics();
+            REPORT.put("fullpack_custom_art_request", fullpackArt);
+            REPORT.put("fullpack_custom_art_selection", Map.of("basis", "Actual loaded cobblemon:alloette form with vex aspect; no form-name fallback",
+                "source_pack", "file/Laser's Fakemon Pack v1.6.2.zip", "candidate_count", forms.size()));
+            REPORT.put("fullpack_custom_art_before", beforeFullpackArt);
+        }
+        var state = service.status(fullpackArt);
+        var metrics = service.metrics();
+        fullpackPeakQueued = Math.max(fullpackPeakQueued, metrics.queued());
+        if (state == PortraitService.Status.MISSING && metrics.queued() == 0) {
+            REPORT.put("fullpack_custom_art_after", metrics);
+            check("fullpack-custom-form-art-ready", false,
+                "Actual loaded Alloette vex form resolved MISSING with its selected resource pack active");
+            finish();
+            return;
+        }
+        if (state != PortraitService.Status.READY || !settled(metrics)) return;
+        long captures = metrics.rendered() - beforeFullpackArt.rendered();
+        long installed = metrics.installedSprites() - beforeFullpackArt.installedSprites();
+        long diskHits = metrics.diskHits() - beforeFullpackArt.diskHits();
+        REPORT.put("fullpack_custom_art_after", metrics);
+        REPORT.put("fullpack_custom_art_probe", Map.of("status", state.name(), "new_model_captures", captures,
+            "new_installed_sprites", installed, "new_disk_hits", diskHits, "peak_queued", fullpackPeakQueued,
+            "ready_ms", (System.nanoTime() - stageStart) / 1_000_000.0,
+            "scope", "Real pack-provided species and alternate form, rendered through installed local pack assets"));
+        check("fullpack-custom-form-art-ready", state == PortraitService.Status.READY,
+            "The actual pack's loaded Alloette form with vex aspect reached READY");
+        check("fullpack-custom-form-work-bounded", fullpackPeakQueued <= 1 && metrics.queued() == 0
+            && captures >= 0 && installed >= 0 && captures + installed <= 1,
+            "Requesting one pack-provided form queued/captured at most that single new portrait");
+        if (!COLD) check("fullpack-custom-form-restart-cache-hit", captures == 0 && diskHits > 0,
+            "A new JVM reused the persisted real custom-form portrait without a new model capture");
+        move(Stage.UI_FULLPACK_ART);
+    }
+
+    private static void fullpackArtReopen(Minecraft minecraft) {
+        if (screenshotPending != null) return;
+        var service = ClientRuntime.portraits();
+        if (beforeFullpackArtReopen == null) {
+            beforeFullpackArtReopen = service.metrics();
+            minecraft.setScreen(null);
+            ClientRuntime.open();
+            configureDexUi(minecraft, fullpackArt);
+            stageTicks = stableTicks = 0;
+            return;
+        }
+        var state = service.status(fullpackArt);
+        var metrics = service.metrics();
+        if (state != PortraitService.Status.READY || !settled(metrics)) return;
+        var controls = variantControls(minecraft);
+        check("fullpack-custom-form-reopen-cache-hit", minecraft.screen instanceof DexScreen
+            && controls.form().getMessage().getString().equals(fullpackArt.form())
+            && controls.shiny().getMessage().getString().equals("Normal")
+            && metrics.rendered() == beforeFullpackArtReopen.rendered()
+            && metrics.memoryHits() > beforeFullpackArtReopen.memoryHits(),
+            "Closing/reopening the real custom-form Dex UI reused its ready texture without a capture");
+        REPORT.put("fullpack_custom_art_reopen", metrics);
+        move(Stage.UI_SHINY);
     }
 
     private static void uiEvidence(Minecraft minecraft, PortraitRequest request, String name, Stage next) {
@@ -572,6 +669,11 @@ public final class ClientSmoke {
         check("cache-storage-available", metrics.persistentCacheAvailable(), "The fixture could persist its portrait entries");
         REPORT.put("reload", metrics);
         REPORT.put("resource_reload_and_page_ready_ms", (System.nanoTime() - stageStart) / 1_000_000.0);
+        if (FULLPACK && !fullpackProvenance.verifyClientResources("reloaded",
+            minecraft.getResourceManager().listPacks().map(pack -> pack.packId()).toList(), REPORT, CHECKS)) {
+            finish();
+            return;
+        }
         screenshotPending = "smoke-dex-reloaded-" + PHASE + ".png";
         move(Stage.FINISH);
     }

@@ -19,6 +19,8 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 def scenario(name):
+    if "pack-custom-form" in name:
+        return "Actual derived-pack Alloette Vex custom-form portrait through the Dex UI; see runtime READY/cache checks"
     if "coexistence-new-art" in name:
         return "Actual Dex renders one newly requested portrait while Cobbledex, optimizer and EMI are loaded"
     if "small" in name:

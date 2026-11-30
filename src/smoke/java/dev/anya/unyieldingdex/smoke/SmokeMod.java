@@ -43,11 +43,24 @@ public final class SmokeMod {
         if (FMLEnvironment.dist != Dist.DEDICATED_SERVER) return;
         Map<String, Object> report = new LinkedHashMap<>();
         List<Map<String, Object>> checks = new ArrayList<>();
-        report.put("fixture", "dedicated-server-real-cobblemon");
+        boolean fullpack = Boolean.getBoolean("unyieldingdex.smoke.fullpack");
+        report.put("fixture", fullpack ? "unyielding-derived-pack-dedicated-server" : "dedicated-server-real-cobblemon");
+        report.put("scope", fullpack
+            ? "Prepared Unyielding-derived dedicated fixture; exact exclusions and substitutions remain in its SHA-identified provenance. Complete full-pack parity is not asserted."
+            : "Baseline Cobblemon dedicated server plus one original synthetic data fixture.");
         report.put("time", Instant.now().toString());
         report.put("checks", checks);
         long started = System.nanoTime();
         try {
+            if (fullpack) {
+                long gateStart = System.nanoTime();
+                var provenance = FullpackProvenance.load();
+                boolean verified = provenance.verifyMods("server", report, checks);
+                report.put("fullpack_activation_gate_ms", (System.nanoTime() - gateStart) / 1_000_000.0);
+                if (!verified) return;
+                report.put("active_server_data_pack_stack", event.getServer().getResourceManager().listPacks()
+                    .map(pack -> pack.packId()).toList());
+            }
             runChecks(report, checks);
         } catch (Throwable failure) {
             report.put("failure", failure.getClass().getName() + ": " + failure.getMessage());

@@ -47,6 +47,10 @@ reproduction of the user's current installation or supplied 1.0.15 archive:
   the original resource-pack order is retained from Default Options.
 - Shader archives are retained on the client, but shaders are explicitly disabled
   for the software-OpenGL fixture. The supplied pack already disables Iris shaders.
+- Mods Optimizer's `Database.allowRemoteDatabase` quoted string is changed from
+  `"true"` to `"false"` in both disposable game directories. The archived database
+  and override files remain byte-for-byte unchanged; this prevents an unrecorded
+  remote classification update from changing the fixture between runs.
 
 Other required unresolved artifacts fail preparation. They are never silently
 omitted. Metadata declaring CLIENT dependencies is not treated as proof that a
@@ -63,6 +67,127 @@ class references. Actual NeoForge server/client startup must still succeed; any
 missing dependency or linkage error blocks runtime verification and must not be
 silently worked around by dropping another mod.
 
+## Dedicated-server placement
+
+Run9 completed preparation with 384 resolved artifacts, two provided dependencies
+and three explicit omissions, then failed before the dedicated server became ready.
+Its log identifies two client bootstrap failures: Ixeris's mixin plugin loaded
+`org.lwjgl.system.Platform`, and Sodium Extra's mixin plugin could not resolve
+`net.caffeinemc.mods.sodium.client.services.PlatformRuntimeInformation`. The first
+stack belongs to **Ixeris, not Iris**. The missing Sodium service exists in the
+pinned Sodium nested JAR and Sodium Extra's declared version range includes that
+pin; the server failure does not by itself prove a renderer-version mismatch or
+that the class was stripped by a side filter.
+
+The preparer now places these exact reviewed renderer/input artifacts on the
+**client only**, while retaining their original bytes and versions there:
+
+| Artifact | Exact project/file | Version | Primary placement evidence |
+| --- | --- | --- | --- |
+| Ixeris | 1285307/8904022 | 4.6.7+1.21.1-neoforge | [Official file page](https://www.curseforge.com/minecraft/mc-mods/ixeris/files/8904022): Environment Client; Run9's LWJGL stack names this mod. |
+| Sodium Extra | 447673/8892306 | 0.9.4+mc1.21.1 | [Official file page](https://www.curseforge.com/minecraft/mc-mods/sodium-extra/files/8892306): Environment Client; Run9's fatal stack names its client mixin configuration. |
+| Sodium | 394468/8756580 | 0.8.13+mc1.21.1 | [Official file page](https://www.curseforge.com/minecraft/mc-mods/sodium/files/8756580): Environment Client; renderer dependency of the retained client addons. |
+| Iris Shaders | 455508/8242804 | 1.8.14-beta.1+mc1.21.1 | [Official file page](https://www.curseforge.com/minecraft/mc-mods/irisshaders/files/8242804): Environment Client; shader renderer retained on the client with shaders disabled. |
+| Reese's Sodium Options | 511319/8891797 | 2.2.4+mc1.21.1 | [Official file page](https://www.curseforge.com/minecraft/mc-mods/reeses-sodium-options/files/8891797): Environment Client; Sodium's client options menu. |
+| Sodium Shadowy Path Blocks | 556408/8146231 | 4.1.0 | [Author source/description](https://github.com/Rynnavinx/sodium-shadowy-path-blocks) describes Sodium smooth lighting. The exact [published artifact](https://www.curseforge.com/minecraft/mc-mods/sodium-shadowy-path-blocks/files/8146231), SHA-matched to Run9, has only client lists in both `sspb.mixins.json` and `sspb.neoforge.mixins.json`. |
+
+SSPB's aggregate CurseForge Environment field says Client & Server; that field is
+not used as the basis for its placement. Its exact rendering-only mixins and the
+author's stated Sodium lighting purpose establish that this fixture needs it on
+the client. This placement does not claim SSPB was the fatal exception in Run9.
+
+Every rule checks both the pinned file ID and the reviewed SHA-256, and records its
+primary source URLs, reasoning and `runtime_sides` in the per-artifact provenance.
+The six remain `resolved`, not `explicitly_omitted`, because they are present in the
+client fixture. All other resolved mods are staged in both isolated game `mods` folders;
+`runtime_sides` describes placement, not proof of their dedicated-server support.
+The separate missing Pride access-transformer log message and ordinary reference
+map warnings do not cause further exclusions. Further runtime errors must still
+be reported rather than automatically changing the retained mod set.
+
+## Archived Mods Optimizer policy
+
+The source pack includes [Mods Optimizer 4.3.0, project 947247/file 7330072](https://www.curseforge.com/minecraft/mc-mods/mods-optimizer/files/7330072).
+Its pinned SHA-256 is
+`fad15e65b22623527da3053936e5a69a9aca010f00b436a1597d17b3d6bfcbef`.
+This is separate from the CobbleDex Sprite Optimizer in the coexistence suite.
+The artifact provides an early dependency-discovery service. Its
+[service constructor](https://github.com/MarkusBordihn/BOs-Mods-Optimizer/blob/1.21.1/NeoForge/src/main/java/de/markusbordihn/modsoptimizer/services/ModLocatorService.java)
+scans the game `mods` directory, handles duplicates and disables database-classified
+client mods on a dedicated server. Its
+[client-side file utility](https://github.com/MarkusBordihn/BOs-Mods-Optimizer/blob/1.21.1/Common/src/main/java/de/markusbordihn/modsoptimizer/utils/ClientSideModsUtils.java)
+does this by renaming a file from `.jar` to `.jar.client`. Moving external mods
+into their normal folders preserves that provider behavior.
+
+The fixture pins the policy already present in the verified public source archive:
+
+| Source archive path | SHA-256 |
+| --- | --- |
+| `overrides/config/mods_optimizer/mods-database.json` | `cd6e0f100089b022189b3c492ef77d3edcc243966f1779c13dc1a86be2fe9cd8` |
+| `overrides/config/mods_optimizer/mods-database-override.json` | `8726817ae38451e33e2a4554bdac7140bbf382f4baa73e16feb8a0d30866d1a2` |
+| Original `overrides/config/mods_optimizer/config.toml` | `eeca329bb0b4433653e2aaa56036a6a88da1039f6c8dce888ece7eb9b0876aa1` |
+
+The first database has 7,566 bytes, and its archived `.sha256` companion agrees
+with the checksum above. The override contains only placeholder classification
+entries, so it changes none of the following matches. The preparer verifies these
+source bytes, records the effective config hash, and changes only the remote-update
+setting. The [provider's config reader](https://github.com/MarkusBordihn/BOs-Mods-Optimizer/blob/1.21.1/Common/src/main/java/de/markusbordihn/modsoptimizer/config/ModsDatabaseConfig.java)
+expects quoted string values and reads an existing file without rewriting it.
+
+Exactly 29 top-level IDs in the pinned resolved artifacts match the archived client
+list. Each candidate is additionally pinned by project, file and the SHA-256 recorded
+in Run9; a changed candidate fails preparation. This is a reviewed list of possible
+server renames, not permission to remove any mod automatically:
+
+| Client-classified ID | Exact project/file | Fixture handling |
+| --- | --- | --- |
+| `mousetweaks` | 60089/5637846 | Preserve both staged sides; observe provider rename. |
+| `modnametooltip` | 238747/6593948 | Preserve both staged sides; observe provider rename. |
+| `shouldersurfing` | 243190/9013811 | Preserve both staged sides; observe provider rename. |
+| `controlling` | 250398/6368976 | Preserve both staged sides; observe provider rename. |
+| `clienttweaks` | 251407/8696976 | Preserve both staged sides; observe provider rename. |
+| `toastcontrol` | 271740/6751464 | Preserve both staged sides; observe provider rename. |
+| `fancymenu` | 367706/8752297 | Preserve both staged sides; observe provider rename. |
+| `sodium` | 394468/8756580 | Already covered by the six static server exclusions. |
+| `betterf3` | 401648/5873258 | Preserve both staged sides; observe provider rename. |
+| `cullleaves` | 423254/7324167 | Preserve both staged sides; observe provider rename. |
+| `notenoughanimations` | 433760/8274908 | Preserve both staged sides; observe provider rename. |
+| `entityculling` | 448233/9100286 | Preserve both staged sides; observe provider rename. |
+| `iris` | 455508/8242804 | Already covered by the six static server exclusions. |
+| `fallingleaves` | 463155/9225531 | Preserve both staged sides; observe provider rename. |
+| `durabilitytooltip` | 511040/8830219 | Preserve both staged sides; observe provider rename. |
+| `drippyloadingscreen` | 511770/8552907 | Preserve both staged sides; observe provider rename. |
+| `highlighter` | 521590/5591015 | Preserve both staged sides; observe provider rename. |
+| `legendarytooltips` | 532127/6400660 | Preserve both staged sides; observe provider rename. |
+| `betterfpsdist` | 551520/8319712 | Preserve both staged sides; observe provider rename. |
+| `sspb` | 556408/8146231 | Already covered by the six static server exclusions. |
+| `justzoom` | 561885/6290230 | Preserve both staged sides; observe provider rename. |
+| `entity_texture_features` | 568563/8908931 | Preserve both staged sides; observe provider rename. |
+| `invmove` | 581854/7418949 | Preserve both staged sides; observe provider rename. |
+| `invmove_compat` | 581875/7219799 | Preserve both staged sides; observe provider rename. |
+| `emiffect` | 735528/6759924 | Preserve both staged sides; observe provider rename. |
+| `searchables` | 858542/5831692 | Preserve both staged sides; observe provider rename. |
+| `euphoria_patcher` | 915902/8884680 | Preserve both staged sides; observe provider rename. |
+| `zume` | 927564/7983502 | Preserve both staged sides; observe provider rename. |
+| `particle_core` | 985426/7581040 | Preserve both staged sides; observe provider rename. |
+
+The preparer therefore still stages **360 client artifacts and 354 server artifacts**;
+it does not statically exclude the 26 additional candidates. Global
+`mods_optimizer_policy` records the pinned provider, database/override hashes,
+effective config and matched IDs. Each candidate's `pack_optimizer` record identifies
+its exact expected `run-fullpack-server/mods/cf-PROJECT-FILE.jar.client` path and
+SHA-256. Existing `runtime_sides` and `runtime_mod_sets` counts continue to describe
+staging, not a claim about every mod's eventual activation.
+
+The runtime gate may accept an absent server ID only when its reviewed candidate
+record is backed by an actual regular file at that exact renamed path, inspected
+without following links, with the pinned whole-JAR checksum and the original `.jar`
+absent. The effective server-disabled count and IDs must be reported separately
+from the 354 staged server artifacts. A classification alone grants no exception;
+unrecognized absences, changed bytes, missing policy files or unproven renames fail
+verification. Loaded IDs remain version-checked, and every expected client ID stays
+required. This policy does not establish that the upcoming runtime will pass.
+
 ## Staging and privacy
 
 Pack-only continuations explicitly resolve the smoke runtime configuration before
@@ -70,13 +195,33 @@ inspecting provided dependencies. Run 46525299425 exposed that compilation alone
 does not fetch runtime-only Kotlin for Forge after Gradle cache cleanup. That run
 stopped during preparation, before any pack runtime or new screenshot.
 
-- Mod JARs: `build/fullpack-mods/*.jar`.
+- Complete resolved client mod set: `run-fullpack-client/mods/*.jar`.
+- Dedicated-server mod set: `run-fullpack-server/mods/*.jar`, excluding only the
+  six exact artifacts listed above. Retained server JARs are hard links to the same
+  client artifact bytes, avoiding a second large disk copy; no JAR is rewritten.
 - Isolated game directories: `run-fullpack-server` and `run-fullpack-client`.
 - Intermediate public downloads: `build/fullpack-downloads`.
 - **The only evidence artifact from preparation:** `build/fullpack-provenance.json`.
 
 The JSON records public coordinates/source URLs, resolved hashes and mod versions,
 explicit omissions, baseline substitutions, safe extraction hashes and failures.
+Its `runtime_mod_sets` summary records both directories, counts, loading route and
+exact server-only exclusions. The `fullpack-server` phase uses its isolated server
+game directory; the `fullpack-cold` and `fullpack-warm` client phases use the client
+game directory with its complete resolved mod set. External pack JARs are not
+injected through Gradle's `smokeRuntimeOnly`; NeoForge discovers them from the
+normal game `mods` folders. Provided Cobblemon and Kotlin for Forge remain on the
+pinned development classpath. The baseline, coexistence and product classpaths
+are unaffected.
+
+This follows [FancyModLoader 4.0.44's published source archive](https://maven.neoforged.net/releases/net/neoforged/fancymodloader/loader/4.0.44/loader-4.0.44-sources.jar)
+for early wrapper-service discovery: its
+`ModDirTransformerDiscoverer` scans the game directory's `mods` folder, whereas
+`ClasspathTransformerDiscoverer` skips entries supplied by `legacyClassPath`.
+Using normal mod folders therefore gives external wrapper mods the supported
+early discovery route. That source trace does not prove the exact cause of Run9's
+Sodium service failure; the upcoming dedicated-server/client run must verify the
+actual outcome with all original client renderer artifacts still present.
 It contains no image/audio/pack bytes, account values, server lists or credentials.
 Legitimate Jar-in-Jar aggregate libraries, including Kotlin for Forge's all-in-one
 distribution, are inspected without extraction or execution. Their declared embedded

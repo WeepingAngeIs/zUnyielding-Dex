@@ -39,6 +39,8 @@ neoForge {
             gameDirectory = file(fullPackSmoke ? 'run-fullpack-server' : 'run-smoke-server')
             programArgument '--nogui'
             systemProperty 'unyieldingdex.smoke.keepAlive', 'true'
+            systemProperty 'unyieldingdex.smoke.fullpack', Boolean.toString(fullPackSmoke)
+            if (fullPackSmoke) systemProperty 'unyieldingdex.smoke.provenance', file('build/fullpack-provenance.json').absolutePath
             jvmArgument(fullPackSmoke ? '-Xmx3G' : '-Xmx2G')
         }
         smokeClient {
@@ -48,6 +50,7 @@ neoForge {
             programArguments.addAll '--quickPlayMultiplayer', '127.0.0.1:25565', '--width', '1000', '--height', '700'
             systemProperty 'unyieldingdex.smoke.phase', smokePhase
             systemProperty 'unyieldingdex.smoke.fullpack', Boolean.toString(fullPackSmoke)
+            if (fullPackSmoke) systemProperty 'unyieldingdex.smoke.provenance', file('build/fullpack-provenance.json').absolutePath
             systemProperty 'unyieldingdex.smoke.client', 'true'
             jvmArgument(fullPackSmoke ? '-Xmx6G' : '-Xmx3G')
         }
@@ -60,7 +63,8 @@ dependencies {
     // Only optional disposable verification runs see these. The product has none
     // of these dependencies and its ordinary/baseline runs remain independent.
     if (smokePhase == 'coexistence') smokeRuntimeOnly fileTree(dir: 'build/coexistence-mods', include: '*.jar')
-    if (fullPackSmoke) smokeRuntimeOnly fileTree(dir: 'build/fullpack-mods', include: '*.jar')
+    // Fullpack external mods are staged in each isolated gameDirectory/mods.
+    // NeoForge discovers wrapper services there before ordinary mod loading.
     testImplementation platform('org.junit:junit-bom:5.11.4')
     testImplementation 'org.junit.jupiter:junit-jupiter'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'

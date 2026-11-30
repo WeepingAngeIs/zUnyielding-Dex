@@ -1,0 +1,430 @@
+package dev.anya.unyieldingdex.smoke;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import net.neoforged.fml.ModList;
+
+/**
+ * CI-only activation gate. Reads the preparer's public metadata report, never the
+ * pack's configuration or player data. No client classes are referenced here.
+ */
+final class FullpackProvenance {
+    private static final int MAX_BYTES = 8 * 1024 * 1024;
+    private static final long MAX_INSPECTED_FILE_BYTES = 256L * 1024 * 1024;
+    private static final List<String> CONTENT_IDS = List.of(
+        "biomesoplenty", "mega_showdown", "globalpacks", "uwudimension");
+    private static final List<String> RENDERER_IDS = List.of(
+        "ixeris", "sodium", "sodium_extra", "iris", "reeses_sodium_options", "sspb");
+    private static final String IXERIS_SHA256 = "5eb9504cd247709ca398aecef88aeaf6af5036da5000aaa935eaa94d6f6ef065";
+    private final JsonObject provenance;
+    private final String filename;
+    private final String sha256;
+
+    private FullpackProvenance(JsonObject provenance, String filename, String sha256) {
+        this.provenance = provenance;
+        this.filename = filename;
+        this.sha256 = sha256;
+    }
+
+    static FullpackProvenance load() throws IOException {
+        String configured = System.getProperty("unyieldingdex.smoke.provenance", "");
+        if (configured.isBlank()) throw new IOException("Fullpack fixture has no explicit provenance path");
+        Path path = Path.of(configured);
+        if (!path.isAbsolute()) throw new IOException("Fullpack provenance path must be absolute");
+        long size = Files.size(path);
+        if (size < 2 || size > MAX_BYTES) throw new IOException("Fullpack provenance exceeds the inspection limit");
+        byte[] bytes;
+        try (var input = Files.newInputStream(path)) {
+            bytes = input.readNBytes(MAX_BYTES + 1);
+        }
+        if (bytes.length > MAX_BYTES) throw new IOException("Fullpack provenance grew beyond the inspection limit");
+        JsonObject document = JsonParser.parseString(new String(bytes, StandardCharsets.UTF_8)).getAsJsonObject();
+        if (document.get("schema").getAsInt() != 1) throw new IOException("Unsupported fullpack provenance schema");
+        try {
+            String digest = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+            return new FullpackProvenance(document, path.getFileName().toString(), digest);
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new IOException("SHA-256 unavailable", impossible);
+        }
+    }
+
+    boolean verifyMods(String side, Map<String, Object> report, List<Map<String, Object>> checks) {
+        if (!side.equals("client") && !side.equals("server")) throw new IllegalArgumentException("Unknown fixture side");
+        JsonObject source = object(provenance, "source");
+        Map<String, Object> identity = new LinkedHashMap<>();
+        identity.put("file", filename);
+        identity.put("sha256", sha256);
+        identity.put("side", side);
+        identity.put("source_project_id", source.get("project_id").getAsInt());
+        identity.put("source_file_id", source.get("file_id").getAsInt());
+        identity.put("source_archive_sha256", text(source, "sha256"));
+        identity.put("manifest_version", text(source, "manifest_version"));
+        report.put("fullpack_provenance", identity);
+        boolean ready = provenance.get("runtime_ready").getAsBoolean()
+            && text(provenance, "preparation_status").equals("ready");
+        check(checks, "fullpack-preparation-ready", ready,
+            "The exact bounded provenance file is identified by SHA-256; preparation must have succeeded");
+        if (!ready) return false;
+
+        Map<String, String> loaded = new TreeMap<>();
+        ModList.get().getMods().forEach(mod -> loaded.put(mod.getModId(), mod.getVersion().toString()));
+        report.put("loaded_mod_versions", loaded);
+        Map<String, String> expected = new TreeMap<>();
+        Map<String, List<String>> expectedSources = new TreeMap<>();
+        List<Map<String, Object>> uncertain = new ArrayList<>();
+        List<Map<String, Object>> serviceLibraries = new ArrayList<>();
+        List<Map<String, Object>> bundledObservations = new ArrayList<>();
+        List<Map<String, Object>> sideExcluded = new ArrayList<>();
+        List<Map<String, Object>> optimizerRenames = new ArrayList<>();
+        Map<String, String> provenOptimizerDisabled = new TreeMap<>();
+        boolean optimizerPolicyVerified = verifyOptimizerPolicy(report, checks);
+        int stagedArtifacts = 0, providedArtifacts = 0, omittedArtifacts = 0;
+        for (JsonElement element : array(provenance, "manifest_entries", 2000)) {
+            JsonObject entry = element.getAsJsonObject();
+            String status = text(entry, "status");
+            if (status.equals("explicitly_omitted")) { omittedArtifacts++; continue; }
+            if (!status.equals("resolved") && !status.equals("provided_by_classpath")) {
+                throw new IllegalStateException("Ready provenance contains an unresolved manifest entry");
+            }
+            boolean provided = status.equals("provided_by_classpath");
+            JsonObject metadata = provided ? object(entry, "runtime_metadata") : entry;
+            if (!text(metadata, "kind").equals("mod")) continue;
+            String coordinate = entry.get("project_id").getAsInt() + "/" + entry.get("file_id").getAsInt();
+            List<String> sides = strings(array(entry, "runtime_sides", 2));
+            if (!sides.contains(side)) {
+                sideExcluded.add(Map.of("artifact", coordinate, "runtime_sides", sides));
+                continue;
+            }
+            if (provided) providedArtifacts++; else stagedArtifacts++;
+            String metadataPath = text(metadata, "metadata_path");
+            boolean toml = metadataPath.equals("META-INF/neoforge.mods.toml") || metadataPath.equals("META-INF/mods.toml");
+            boolean library = text(metadata, "fml_mod_type").equals("LIBRARY");
+            boolean ixerisWrapper = entry.get("project_id").getAsInt() == 1285307
+                && entry.get("file_id").getAsInt() == 8904022
+                && text(entry, "sha256").equals(IXERIS_SHA256);
+            boolean renamedByOptimizer = side.equals("server") && observeOptimizerRename(
+                entry, coordinate, optimizerPolicyVerified, optimizerRenames);
+            JsonArray declared = optionalArray(metadata, "mods", 128);
+            for (JsonElement declaration : declared) {
+                JsonObject mod = declaration.getAsJsonObject();
+                String id = text(mod, "id"), version = text(mod, "version");
+                if (ixerisWrapper && id.equals("ixeris_dummy")) {
+                    serviceLibraries.add(observation(coordinate, id, version, loaded,
+                        "Exact pinned Ixeris service wrapper declaration; require its inspected nested ixeris game mod instead"));
+                } else if (library) {
+                    serviceLibraries.add(observation(coordinate, id, version, loaded,
+                        "FMLModType=LIBRARY declaration belongs to the service layer, not necessarily ModList; actual game identities are checked separately"));
+                } else if (toml) {
+                    require(expected, expectedSources, id, version, coordinate + " top-level TOML");
+                    if (renamedByOptimizer) provenOptimizerDisabled.put(id, coordinate);
+                } else {
+                    uncertain.add(observation(coordinate, id, version, loaded,
+                        "Non-NeoForge top-level metadata; no unverified Fabric alias or exact runtime-version equivalence assumed"));
+                }
+            }
+            if (declared.isEmpty()) {
+                serviceLibraries.add(Map.of("artifact", coordinate, "metadata_path", metadataPath,
+                    "reason", "No declared top-level game-mod identity; no fabricated ModList ID",
+                    "artifact_sha256", text(entry, provided ? "runtime_sha256" : "sha256")));
+            }
+            for (JsonElement nestedElement : optionalArray(metadata, "embedded_libraries", 128)) {
+                JsonObject nested = nestedElement.getAsJsonObject();
+                for (JsonElement declaration : optionalArray(nested, "mods", 128)) {
+                    JsonObject mod = declaration.getAsJsonObject();
+                    String id = text(mod, "id"), version = text(mod, "version");
+                    bundledObservations.add(observation(coordinate, id, version, loaded,
+                        "Bundled declaration only: Jar-in-Jar selection may choose another compatible artifact; exact equality is not asserted here"));
+                }
+            }
+            int project = entry.get("project_id").getAsInt();
+            if (project == 351264) requireNested(metadata, "kotlinforforge", coordinate, expected, expectedSources);
+            if (project == 394468) requireNested(metadata, "sodium", coordinate, expected, expectedSources);
+            if (ixerisWrapper) requireNested(metadata, "ixeris", coordinate, expected, expectedSources);
+        }
+
+        JsonObject sets = object(provenance, "runtime_mod_sets");
+        boolean complete = stagedArtifacts == sets.get(side + "_artifacts").getAsInt()
+            && providedArtifacts == sets.get("baseline_classpath_artifacts").getAsInt()
+            && stagedArtifacts > 0 && expected.size() >= 100;
+        check(checks, "fullpack-provenance-mod-set", complete,
+            "Expected " + stagedArtifacts + " staged " + side + " artifacts and " + providedArtifacts
+                + " provided dependencies; " + expected.size() + " concrete game-mod identities");
+
+        List<String> missing = new ArrayList<>();
+        List<Map<String, String>> mismatched = new ArrayList<>();
+        List<Map<String, String>> unresolvedVersions = new ArrayList<>();
+        List<Map<String, String>> effectiveOptimizerExclusions = new ArrayList<>();
+        for (var entry : expected.entrySet()) {
+            String id = entry.getKey(), version = entry.getValue(), actual = loaded.get(id);
+            if (actual == null && provenOptimizerDisabled.containsKey(id)) {
+                effectiveOptimizerExclusions.add(Map.of("id", id, "artifact", provenOptimizerDisabled.get(id),
+                    "expected_version", version,
+                    "reason", "Pinned pack policy and actual regular renamed .jar.client with matching SHA-256; original .jar absent"));
+            } else if (actual == null) {
+                missing.add(id);
+            }
+            if (!knownVersion(version)) {
+                unresolvedVersions.add(Map.of("id", id, "declared_version", version,
+                    "actual_version", actual == null ? "absent" : actual,
+                    "reason", "Inspected metadata did not resolve a version; presence required, exact equality unverified"));
+            } else if (actual != null && !version.equals(actual)) {
+                mismatched.add(Map.of("id", id, "expected", version, "actual", actual));
+            }
+        }
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("expected_versions", expected);
+        result.put("expectation_sources", expectedSources);
+        result.put("loaded_mod_count", loaded.size());
+        result.put("expected_identity_count", expected.size());
+        result.put("staged_artifact_count", stagedArtifacts);
+        result.put("provided_artifact_count", providedArtifacts);
+        result.put("explicit_omission_count", omittedArtifacts);
+        result.put("excluded_on_this_side", sideExcluded);
+        result.put("pack_optimizer_rename_observations", optimizerRenames);
+        result.put("effective_pack_optimizer_exclusions", effectiveOptimizerExclusions);
+        result.put("effective_pack_optimizer_excluded_ids", effectiveOptimizerExclusions.stream().map(row -> row.get("id")).toList());
+        result.put("effective_pack_optimizer_excluded_identity_count", effectiveOptimizerExclusions.size());
+        result.put("effective_pack_optimizer_excluded_artifact_count", effectiveOptimizerExclusions.stream()
+            .map(row -> row.get("artifact")).distinct().count());
+        result.put("missing_required_ids", missing);
+        result.put("version_mismatches", mismatched);
+        result.put("unresolved_version_checks", unresolvedVersions);
+        result.put("service_or_library_declarations", serviceLibraries);
+        result.put("uncertain_metadata_or_aliases", uncertain);
+        result.put("bundled_declarations_observed_without_exact_selection_claim", bundledObservations);
+        report.put("fullpack_mod_activation", result);
+        check(checks, "fullpack-required-mod-identities", missing.isEmpty(),
+            missing.isEmpty() ? "Every expected " + side + " game-mod identity is active or explicitly proven disabled by the pinned server pack policy; "
+                + effectiveOptimizerExclusions.size() + " rename-proven exclusions recorded" : "Missing expected IDs: " + missing);
+        check(checks, "fullpack-known-mod-versions", mismatched.isEmpty(),
+            mismatched.isEmpty() ? "Every active expected ID with a resolved version matches; unresolved placeholders and proven-disabled server artifacts are reported separately"
+                : "Version mismatches: " + mismatched);
+        boolean content = CONTENT_IDS.stream().allMatch(id -> expected.containsKey(id) && loaded.containsKey(id));
+        check(checks, "fullpack-content-mods-active", content,
+            "Provenance and runtime must both contain representative content IDs: " + CONTENT_IDS);
+        boolean renderers = !side.equals("client")
+            || RENDERER_IDS.stream().allMatch(id -> expected.containsKey(id) && loaded.containsKey(id));
+        if (side.equals("client")) check(checks, "fullpack-original-renderers-active", renderers,
+            "All six retained renderer/input game IDs must actually be loaded: " + RENDERER_IDS);
+        return optimizerPolicyVerified && complete && missing.isEmpty() && mismatched.isEmpty() && content && renderers;
+    }
+
+    private boolean verifyOptimizerPolicy(Map<String, Object> report, List<Map<String, Object>> checks) {
+        JsonObject policy = object(provenance, "mods_optimizer_policy");
+        JsonObject database = object(policy, "source_database");
+        JsonObject override = object(policy, "source_override");
+        JsonObject configuration = object(policy, "configuration");
+        boolean expectedPaths = text(database, "runtime_path").equals("config/mods_optimizer/mods-database.json")
+            && text(override, "runtime_path").equals("config/mods_optimizer/mods-database-override.json")
+            && text(configuration, "runtime_path").equals("config/mods_optimizer/config.toml");
+        if (!expectedPaths) throw new IllegalStateException("Unexpected pack optimizer policy file paths");
+        int project = policy.get("project_id").getAsInt(), file = policy.get("file_id").getAsInt();
+        if (project != 947247 || file != 7330072) throw new IllegalStateException("Unreviewed pack optimizer engine pin");
+        FileEvidence engine = inspectFile(Path.of("mods", "cf-" + project + "-" + file + ".jar"));
+        FileEvidence actualDatabase = inspectFile(Path.of(text(database, "runtime_path")));
+        FileEvidence actualOverride = inspectFile(Path.of(text(override, "runtime_path")));
+        FileEvidence actualConfiguration = inspectFile(Path.of(text(configuration, "runtime_path")));
+        boolean verified = !policy.get("remote_database_updates").getAsBoolean()
+            && engine.matches(text(policy, "artifact_sha256"))
+            && actualDatabase.matches(text(database, "sha256"))
+            && actualOverride.matches(text(override, "sha256"))
+            && actualConfiguration.matches(text(configuration, "effective_sha256"));
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("verified", verified);
+        result.put("remote_database_updates", policy.get("remote_database_updates").getAsBoolean());
+        result.put("expected_engine_sha256", text(policy, "artifact_sha256"));
+        result.put("expected_database_sha256", text(database, "sha256"));
+        result.put("expected_override_sha256", text(override, "sha256"));
+        result.put("expected_effective_config_sha256", text(configuration, "effective_sha256"));
+        result.put("engine", engine);
+        result.put("database", actualDatabase);
+        result.put("override", actualOverride);
+        result.put("configuration", actualConfiguration);
+        result.put("reviewed_client_ids", strings(array(policy, "matched_client_ids", 512)));
+        result.put("scope", "Inspected files only, with no configuration contents emitted. Classification alone never excuses an absent mod; the exact renamed artifact must also be observed on the server.");
+        report.put("fullpack_pack_optimizer_policy", result);
+        check(checks, "fullpack-pack-optimizer-policy-pinned", verified,
+            "The reviewed optimizer engine, archived database, archived override and remote-updates-disabled config must retain their prepared hashes");
+        return verified;
+    }
+
+    private boolean observeOptimizerRename(JsonObject entry, String coordinate, boolean policyVerified,
+                                            List<Map<String, Object>> observations) {
+        if (!entry.has("pack_optimizer")) return false;
+        JsonObject candidate = object(entry, "pack_optimizer");
+        if (!candidate.get("server_disable_candidate").getAsBoolean()) return false;
+        JsonObject policy = object(provenance, "mods_optimizer_policy");
+        int project = entry.get("project_id").getAsInt(), file = entry.get("file_id").getAsInt();
+        String basename = "cf-" + project + "-" + file + ".jar";
+        String expectedPath = "run-fullpack-server/mods/" + basename + ".client";
+        List<String> matched = strings(array(candidate, "matched_ids", 128));
+        Set<String> reviewed = new LinkedHashSet<>(strings(array(policy, "matched_client_ids", 512)));
+        Set<String> declared = new LinkedHashSet<>();
+        for (JsonElement element : optionalArray(entry, "mods", 128)) declared.add(text(element.getAsJsonObject(), "id"));
+        boolean reviewedCandidate = text(candidate, "classification").equals("client")
+            && !matched.isEmpty() && reviewed.containsAll(matched) && declared.containsAll(matched)
+            && text(candidate, "database_sha256").equals(text(object(policy, "source_database"), "sha256"))
+            && text(candidate, "override_sha256").equals(text(object(policy, "source_override"), "sha256"))
+            && text(candidate, "expected_server_renamed_path").equals(expectedPath)
+            && text(candidate, "expected_sha256").equals(text(entry, "sha256"));
+        if (!reviewedCandidate) throw new IllegalStateException("Unverified pack optimizer disable candidate: " + coordinate);
+        Path original = Path.of("mods", basename);
+        FileEvidence renamed = inspectFile(Path.of("mods", basename + ".client"));
+        boolean originalAbsent = !Files.exists(original, LinkOption.NOFOLLOW_LINKS);
+        boolean verified = policyVerified && originalAbsent && renamed.matches(text(entry, "sha256"));
+        observations.add(Map.of("artifact", coordinate, "matched_reviewed_client_ids", matched,
+            "expected_sha256", text(entry, "sha256"), "original_jar_absent", originalAbsent,
+            "renamed_file", renamed, "verified_disable_evidence", verified));
+        return verified;
+    }
+
+    private record FileEvidence(String path, boolean exists, boolean regular_no_follow,
+                                long bytes, String sha256, String inspection_error) {
+        boolean matches(String expected) {
+            return regular_no_follow && inspection_error.isEmpty() && expected.matches("[0-9a-f]{64}") && sha256.equals(expected);
+        }
+    }
+
+    private static FileEvidence inspectFile(Path path) {
+        boolean exists = Files.exists(path, LinkOption.NOFOLLOW_LINKS);
+        boolean regular = Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS);
+        if (!regular) return new FileEvidence(path.toString(), exists, false, 0, "", "Absent or not a regular no-follow file");
+        try {
+            long size = Files.size(path);
+            if (size > MAX_INSPECTED_FILE_BYTES) {
+                return new FileEvidence(path.toString(), true, true, size, "", "File exceeds the bounded inspection limit");
+            }
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            long read = 0;
+            try (var input = Files.newInputStream(path, LinkOption.NOFOLLOW_LINKS)) {
+                byte[] buffer = new byte[16 * 1024];
+                for (int count; (count = input.read(buffer)) >= 0;) {
+                    read += count;
+                    if (read > MAX_INSPECTED_FILE_BYTES) throw new IOException("File grew beyond the inspection limit");
+                    digest.update(buffer, 0, count);
+                }
+            }
+            if (read != size) throw new IOException("File changed during inspection");
+            return new FileEvidence(path.toString(), true, true, size, HexFormat.of().formatHex(digest.digest()), "");
+        } catch (IOException | NoSuchAlgorithmException failure) {
+            return new FileEvidence(path.toString(), true, regular, 0, "", failure.getClass().getSimpleName());
+        }
+    }
+
+    boolean verifyClientResources(String phase, List<String> active, Map<String, Object> report,
+                                  List<Map<String, Object>> checks) {
+        List<String> expectedFiles = new ArrayList<>(), expectedBuiltin = new ArrayList<>();
+        for (JsonElement element : array(provenance, "selected_resource_packs", 512)) {
+            JsonObject pack = element.getAsJsonObject();
+            String id = text(pack, "id");
+            if (id.startsWith("file/")) {
+                if (!text(pack, "status").equals("staged")) {
+                    throw new IllegalStateException("A selected file resource pack was not staged: " + id);
+                }
+                expectedFiles.add(id);
+            } else {
+                expectedBuiltin.add(id);
+            }
+        }
+        Set<String> present = new LinkedHashSet<>(active);
+        List<String> missingFiles = expectedFiles.stream().filter(id -> !present.contains(id)).toList();
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("actual_resource_manager_stack", List.copyOf(active));
+        result.put("expected_staged_file_packs", expectedFiles);
+        result.put("missing_staged_file_packs", missingFiles);
+        result.put("expected_builtin_or_generated_packs", expectedBuiltin);
+        result.put("active_expected_builtin_or_generated_packs", expectedBuiltin.stream().filter(present::contains).toList());
+        result.put("missing_expected_builtin_or_generated_packs", expectedBuiltin.stream().filter(id -> !present.contains(id)).toList());
+        result.put("actual_builtin_or_generated_packs", active.stream().filter(id -> !id.startsWith("file/")).toList());
+        result.put("scope", "ResourceManager.listPacks after the overlay settled; staged file packs are required. Builtin/generated availability is reported explicitly, without inventing aliases or complete pack parity.");
+        report.put("fullpack_resource_activation_" + phase, result);
+        boolean passed = !expectedFiles.isEmpty() && missingFiles.isEmpty();
+        check(checks, "fullpack-selected-file-packs-" + phase, passed,
+            passed ? "All " + expectedFiles.size() + " staged selected file resource packs are active"
+                : "Missing active selected file packs: " + missingFiles);
+        return passed;
+    }
+
+    private static void requireNested(JsonObject metadata, String id, String coordinate,
+                                      Map<String, String> expected, Map<String, List<String>> sources) {
+        boolean found = false;
+        for (JsonElement element : optionalArray(metadata, "embedded_libraries", 128)) {
+            for (JsonElement declaration : optionalArray(element.getAsJsonObject(), "mods", 128)) {
+                JsonObject mod = declaration.getAsJsonObject();
+                if (text(mod, "id").equals(id)) {
+                    require(expected, sources, id, text(mod, "version"), coordinate + " inspected nested game mod");
+                    found = true;
+                }
+            }
+        }
+        if (!found) throw new IllegalStateException("Expected inspected nested identity missing: " + id);
+    }
+
+    private static void require(Map<String, String> expected, Map<String, List<String>> sources,
+                                String id, String version, String source) {
+        if (!id.matches("[a-z][a-z0-9_]{1,63}")) throw new IllegalStateException("Invalid expected mod identity");
+        String previous = expected.putIfAbsent(id, version);
+        if (previous != null && !previous.equals(version)) {
+            throw new IllegalStateException("Conflicting expected versions for " + id);
+        }
+        sources.computeIfAbsent(id, unused -> new ArrayList<>()).add(source);
+    }
+
+    private static boolean knownVersion(String version) {
+        return !version.isBlank() && !version.equals("unknown") && !version.contains("${");
+    }
+
+    private static Map<String, Object> observation(String coordinate, String id, String version,
+                                                  Map<String, String> loaded, String reason) {
+        return Map.of("artifact", coordinate, "id", id, "declared_version", version,
+            "actual_version", loaded.getOrDefault(id, "absent"), "reason", reason);
+    }
+
+    private static JsonObject object(JsonObject parent, String key) {
+        return parent.getAsJsonObject(key);
+    }
+
+    private static JsonArray array(JsonObject parent, String key, int maximum) {
+        JsonArray result = parent.getAsJsonArray(key);
+        if (result == null || result.size() > maximum) throw new IllegalStateException("Missing or oversized provenance array: " + key);
+        return result;
+    }
+
+    private static JsonArray optionalArray(JsonObject parent, String key, int maximum) {
+        return parent.has(key) ? array(parent, key, maximum) : new JsonArray();
+    }
+
+    private static String text(JsonObject parent, String key) {
+        if (!parent.has(key) || parent.get(key).isJsonNull()) return "";
+        String value = parent.get(key).getAsString();
+        if (value.length() > 2048) throw new IllegalStateException("Oversized provenance field: " + key);
+        return value;
+    }
+
+    private static List<String> strings(JsonArray values) {
+        List<String> result = new ArrayList<>();
+        for (JsonElement value : values) result.add(value.getAsString());
+        return result;
+    }
+
+    private static void check(List<Map<String, Object>> checks, String id, boolean passed, String detail) {
+        checks.add(Map.of("id", id, "passed", passed, "detail", detail));
+    }
+}
