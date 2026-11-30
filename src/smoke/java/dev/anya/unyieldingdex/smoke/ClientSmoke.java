@@ -11,6 +11,7 @@ import dev.anya.unyieldingdex.client.portrait.PortraitRequest;
 import dev.anya.unyieldingdex.client.portrait.PortraitService;
 import dev.anya.unyieldingdex.data.CobblemonData;
 import dev.anya.unyieldingdex.data.DexData;
+import dev.anya.unyieldingdex.data.DexSearch;
 import dev.anya.unyieldingdex.data.client.ClientProgress;
 import dev.anya.unyieldingdex.network.DexNetwork;
 import java.nio.file.Files;
@@ -26,8 +27,12 @@ import java.util.concurrent.CompletableFuture;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.components.AbstractButton;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.EditBox;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RenderFrameEvent;
@@ -35,13 +40,25 @@ import net.neoforged.neoforge.client.event.RenderFrameEvent;
 /**
  * CI-only state machine, enabled explicitly by a system property. It quickjoins the
  * disposable local CI server supplied by the launcher. No external server or user
- * installation is contacted. Timings describe this baseline fixture, not a full pack.
+ * installation is contacted. Each report names its baseline/derived-pack scope.
  */
 @EventBusSubscriber(modid = SmokeMod.ID, value = Dist.CLIENT)
 public final class ClientSmoke {
-    private enum Stage { WAIT_JOIN, FIRST_OPEN, SMALL_GUI, RESTORE_GUI, NETWORK_SEEN, NETWORK_HIDDEN, NETWORK_BIOME, VARIANTS, WARM_OPEN, RELOAD, FINISH, DONE }
+    private enum Stage {
+        WAIT_JOIN, FIRST_OPEN, SMALL_GUI, RESTORE_GUI, NETWORK_SEEN, NETWORK_HIDDEN, NETWORK_BIOME,
+        VARIANTS, COEXISTENCE_ART, UI_COEXISTENCE_ART,
+        UI_SHINY, UI_ALTERNATE, UI_MISSING, UI_MAP, UI_RESTORE, WARM_OPEN, RELOAD, FINISH, DONE
+    }
     private static final boolean ENABLED = Boolean.getBoolean("unyieldingdex.smoke.client");
-    private static final String PHASE = System.getProperty("unyieldingdex.smoke.phase", "cold").equals("warm") ? "warm" : "cold";
+    private static final String PHASE = switch (System.getProperty("unyieldingdex.smoke.phase", "cold")) {
+        case "warm" -> "warm";
+        case "coexistence" -> "coexistence";
+        case "fullpack-cold" -> "fullpack-cold";
+        case "fullpack-warm" -> "fullpack-warm";
+        default -> "cold";
+    };
+    private static final boolean COLD = PHASE.equals("cold") || PHASE.endsWith("-cold");
+    private static final boolean FULLPACK = Boolean.getBoolean("unyieldingdex.smoke.fullpack");
     private static final long TIMEOUT_NANOS = 240_000_000_000L;
     private static final Map<String, Object> REPORT = new LinkedHashMap<>();
     private static final List<Map<String, Object>> CHECKS = new ArrayList<>();
@@ -57,6 +74,12 @@ public final class ClientSmoke {
     private static long rendersBeforeReopen, rendersBeforeReload, diskBeforeReload, generationBeforeReload;
     private static CompletableFuture<Void> reload;
     private static int smallResizeTick = -1, restoreResizeTick = -1;
+    private static Stage configuredUi;
+    private static MapApiEvidenceScreen mapEvidence;
+    private static long rendersBeforeMap;
+    private static PortraitRequest coexistenceArt;
+    private static PortraitService.Metrics beforeCoexistenceArt;
+    private static int coexistencePeakQueued;
 
     private ClientSmoke() {}
 
@@ -67,13 +90,27 @@ public final class ClientSmoke {
         long now = System.nanoTime();
         if (firstTick == 0) {
             firstTick = stageStart = now;
-            REPORT.put("fixture", "baseline-neoforge-cobblemon-client");
+            REPORT.put("fixture", FULLPACK ? "unyielding-derived-pack-client" : "baseline-neoforge-cobblemon-client");
             REPORT.put("phase", PHASE);
             REPORT.put("time", Instant.now().toString());
             REPORT.put("checks", CHECKS);
-            REPORT.put("scope", "Real GPU/client and local dedicated server with Cobblemon and one original synthetic data fixture; not the full Unyielding pack.");
+            REPORT.put("scope", FULLPACK
+                ? "Unyielding-derived pack attempt plus original synthetic smoke fixtures. Accompanying CI provenance lists the exact source version, installed files and omissions; complete full-pack parity is not asserted."
+                : "Real GPU/client and local dedicated server with Cobblemon and one original synthetic data fixture; not the full Unyielding pack.");
+            REPORT.put("pack_provenance_reference", System.getProperty("unyieldingdex.smoke.provenance", "Accompanying CI artifact manifest"));
             REPORT.put("frame_interval_scope", "Wall-clock intervals between rendered frames, including vsync, tick work and resource waits; not isolated GPU times. Per-stage p95 uses at most the first 8192 samples; count, mean and maximum include every observed interval.");
             REPORT.put("fixture_seed_scope", "Before opening, this fixture waits for deliberately seeded native SEEN/OWNED records. First observed native sync and seeded-progress confirmation are reported separately.");
+            Map<String, String> loadedMods = new java.util.TreeMap<>();
+            ModList.get().getMods().forEach(mod -> loadedMods.put(mod.getModId(), mod.getVersion().toString()));
+            REPORT.put("loaded_mod_versions", loadedMods);
+            if (PHASE.equals("coexistence")) {
+                boolean present = "2.32.18".equals(loadedMods.get("cobbledex_rei_emi_jei"))
+                    && "0.1.0-beta.2".equals(loadedMods.get("cobbledex_sprite_optimizer"))
+                    && "1.1.24+1.21.1+neoforge".equals(loadedMods.get("emi"));
+                check("coexistence-mods-really-loaded", present,
+                    "Runtime mod list must contain Cobbledex 2.32.18, optimizer 0.1.0-beta.2 and EMI 1.1.24+1.21.1+neoforge; complete exact versions recorded");
+                if (!present) { finish(); return; }
+            }
         }
         if (now - stageStart > TIMEOUT_NANOS) {
             check("stage-timeout", false, "Timed out in " + stage + "; screen="
@@ -92,6 +129,13 @@ public final class ClientSmoke {
                 case NETWORK_HIDDEN -> networkHidden();
                 case NETWORK_BIOME -> networkBiome();
                 case VARIANTS -> variants();
+                case COEXISTENCE_ART -> coexistenceArt();
+                case UI_COEXISTENCE_ART -> uiEvidence(minecraft, coexistenceArt, "coexistence-new-art", Stage.UI_SHINY);
+                case UI_SHINY -> uiEvidence(minecraft, shiny, "shiny", Stage.UI_ALTERNATE);
+                case UI_ALTERNATE -> uiEvidence(minecraft, alolan, "alternate", Stage.UI_MISSING);
+                case UI_MISSING -> uiEvidence(minecraft, missing, "missing", Stage.UI_MAP);
+                case UI_MAP -> mapEvidence(minecraft);
+                case UI_RESTORE -> restoreEvidenceUi(minecraft);
                 case WARM_OPEN -> warmOpen(minecraft);
                 case RELOAD -> resourceReload(minecraft);
                 case FINISH -> { if (screenshotPending == null && stageTicks > 5) finish(); }
@@ -132,7 +176,15 @@ public final class ClientSmoke {
         check("modded-species-and-form", custom.forms().stream().anyMatch(form -> form.name().equals("Smoke")
             && form.types().contains("ghost")), "Server-synchronized synthetic custom namespace and form");
         var ordinary = bulbasaur.forms().getFirst();
-        var alolanForm = vulpix.forms().stream().filter(form -> form.name().equalsIgnoreCase("alolan")).findFirst().orElseThrow();
+        REPORT.put("vulpix_loaded_forms", vulpix.forms());
+        // Cobblemon 1.8.4's native data calls the form Alola and its aspect alolan.
+        // Select from loaded semantics so labels/local naming do not control the fixture.
+        var iceForms = vulpix.forms().stream().filter(form -> form.types().contains("ice")
+            && form.aspects().contains("alolan")).sorted(Comparator.comparingInt(form -> form.aspects().size())).toList();
+        if (iceForms.isEmpty()) throw new IllegalStateException("No loaded Vulpix ice form with the native alolan aspect: " + vulpix.forms());
+        var alolanForm = iceForms.getFirst();
+        REPORT.put("selected_alternate_form", Map.of("species", vulpix.id(), "form", alolanForm,
+            "selection_basis", "Loaded ice type and native alolan aspect, least additional aspects", "candidate_count", iceForms.size()));
         normal = new PortraitRequest(bulbasaur.id(), ordinary.name(), ordinary.aspects(), false);
         shiny = new PortraitRequest(bulbasaur.id(), ordinary.name(), ordinary.aspects(), true);
         alolan = new PortraitRequest(vulpix.id(), alolanForm.name(), alolanForm.aspects(), false);
@@ -146,16 +198,28 @@ public final class ClientSmoke {
 
     private static void firstOpen() {
         var service = ClientRuntime.portraits();
-        service.status(normal);
+        var normalState = service.status(normal);
         var metrics = service.metrics();
+        if (normalState == PortraitService.Status.MISSING && metrics.queued() == 0) {
+            REPORT.put("first_open_normal_state", normalState.name());
+            REPORT.put("first_open", metrics);
+            check("visible-native-artwork-available", false,
+                "Native Bulbasaur resolved MISSING with an empty queue; cannot assess portrait rendering/cache timing");
+            finish();
+            return;
+        }
+        if (normalState == PortraitService.Status.READY && metrics.queued() == 0 && metrics.resident() > 0) {
+            REPORT.putIfAbsent("first_visible_page_ready_ms", (System.nanoTime() - stageStart) / 1_000_000.0);
+        }
         if (!settled(metrics)) return;
-        REPORT.put("first_visible_page_ready_ms", (System.nanoTime() - stageStart) / 1_000_000.0);
+        REPORT.put("first_open_normal_state", normalState.name());
+        REPORT.put("first_visible_page_settled_ms", (System.nanoTime() - stageStart) / 1_000_000.0);
         REPORT.put("first_open", metrics);
         check("visible-page-ready", metrics.resident() > 0 && service.status(normal) == PortraitService.Status.READY,
             "Visible native portraits reached READY; queue drained");
         check("bounded-visible-work", metrics.resident() <= 13 && metrics.rendered() <= 13,
             "At most the visible page and selection were generated, never the full roster");
-        if (PHASE.equals("warm")) {
+        if (!COLD) {
             check("restart-disk-cache-hit", metrics.diskHits() > 0 && metrics.rendered() == 0,
                 "New JVM and new server join reused persisted portraits without model captures");
         } else {
@@ -291,22 +355,160 @@ public final class ClientSmoke {
         check("missing-modded-artwork-placeholder", missingState == PortraitService.Status.MISSING,
             "Synthetic custom form has no artwork and resolves to the explicit placeholder state");
         REPORT.put("variants", service.metrics());
-        if (PHASE.equals("warm")) check("restart-variant-cache-hits", service.metrics().rendered() == 0,
+        if (!COLD) check("restart-variant-cache-hits", service.metrics().rendered() == 0,
             "Previously requested normal/form/shiny variants require no new model captures after restart");
         exerciseOptionalMapApi(service);
         var beforePause = service.metrics();
         service.setPaused(true);
-        service.status(new PortraitRequest("cobblemon:charizard", "Normal", List.of(), false));
+        service.status(new PortraitRequest("cobblemon:mewtwo", "Normal", List.of(), false));
         check("pause-prevents-new-queue-work", service.metrics().queued() == beforePause.queued(),
             "Paused service does not enqueue an unrequested portrait");
         service.setPaused(false);
+        move(PHASE.equals("coexistence") ? Stage.COEXISTENCE_ART : Stage.UI_SHINY);
+    }
+
+    private static void coexistenceArt() {
+        var service = ClientRuntime.portraits();
+        if (coexistenceArt == null) {
+            // This species is never requested by earlier cold/warm phases. Reading
+            // its loaded standard form also avoids guessing a form label or aspect.
+            var species = find(CobblemonData.catalog(), "cobblemon:lugia");
+            var form = species.forms().getFirst();
+            coexistenceArt = new PortraitRequest(species.id(), form.name(), form.aspects(), false);
+            beforeCoexistenceArt = service.metrics();
+            REPORT.put("coexistence_new_art_request", coexistenceArt);
+            REPORT.put("coexistence_new_art_before", beforeCoexistenceArt);
+        }
+        var state = service.status(coexistenceArt);
+        var metrics = service.metrics();
+        coexistencePeakQueued = Math.max(coexistencePeakQueued, metrics.queued());
+        if (state == PortraitService.Status.MISSING && metrics.queued() == 0) {
+            REPORT.put("coexistence_new_art_after", metrics);
+            check("coexistence-new-native-art-ready", false,
+                "Previously unrequested native Lugia artwork resolved MISSING with legacy mods loaded");
+            finish();
+            return;
+        }
+        if (state != PortraitService.Status.READY || !settled(metrics)) return;
+        long captures = metrics.rendered() - beforeCoexistenceArt.rendered();
+        long installed = metrics.installedSprites() - beforeCoexistenceArt.installedSprites();
+        long diskHits = metrics.diskHits() - beforeCoexistenceArt.diskHits();
+        REPORT.put("coexistence_new_art_after", metrics);
+        REPORT.put("coexistence_new_art_probe", Map.of("status", state.name(), "new_model_captures", captures,
+            "new_installed_sprites", installed, "new_disk_hits", diskHits, "peak_queued", coexistencePeakQueued,
+            "ready_ms", (System.nanoTime() - stageStart) / 1_000_000.0,
+            "scope", "Single on-demand Unyielding Dex portrait with the exact legacy mods loaded; legacy renderer activity remains visible in client logs"));
+        check("coexistence-new-native-art-ready", state == PortraitService.Status.READY && captures >= 0 && installed >= 0
+            && captures + installed == 1 && diskHits == 0,
+            "Previously unrequested native Lugia reached READY through exactly one new capture or installed-art load");
+        check("coexistence-new-art-work-bounded", coexistencePeakQueued <= 1 && metrics.queued() == 0
+            && metrics.resident() <= beforeCoexistenceArt.resident() + 1
+            && metrics.missing() == beforeCoexistenceArt.missing(),
+            "Single-species probe produced at most one queued/resident portrait and no full-roster Dex work");
+        move(Stage.UI_COEXISTENCE_ART);
+    }
+
+    private static void uiEvidence(Minecraft minecraft, PortraitRequest request, String name, Stage next) {
+        if (screenshotPending != null) return;
+        if (configuredUi != stage) {
+            configureDexUi(minecraft, request);
+            configuredUi = stage;
+            stageTicks = stableTicks = 0;
+            return;
+        }
+        var service = ClientRuntime.portraits();
+        var state = service.status(request);
+        if (state == PortraitService.Status.LOADING || !settled(service.metrics())
+            || !terminal(ClientData.report(request.speciesId()))) return;
+        var controls = variantControls(minecraft);
+        boolean expectedMissing = name.equals("missing");
+        check("actual-dex-ui-" + name, minecraft.screen instanceof DexScreen
+            && controls.form().getMessage().getString().equals(request.form())
+            && controls.shiny().getMessage().getString().equals(request.shiny() ? "Shiny" : "Normal")
+            && state == (expectedMissing ? PortraitService.Status.MISSING : PortraitService.Status.READY),
+            "Actual search/row/form/shiny widgets selected " + request.speciesId() + " / " + request.form()
+                + "; portrait state " + state);
+        REPORT.put("actual_ui_" + name, Map.of("species", request.speciesId(), "form", request.form(),
+            "aspects", request.aspects(), "shiny", request.shiny(), "portrait_status", state.name(),
+            "form_control", controls.form().getMessage().getString(), "shiny_control", controls.shiny().getMessage().getString()));
+        screenshotPending = "smoke-dex-" + name + "-" + PHASE + ".png";
+        move(next);
+    }
+
+    private static void configureDexUi(Minecraft minecraft, PortraitRequest request) {
+        if (!(minecraft.screen instanceof DexScreen screen)) throw new IllegalStateException("Expected actual Dex screen for UI evidence");
+        EditBox search = screen.children().stream().filter(child -> child instanceof EditBox)
+            .map(child -> (EditBox) child).filter(box -> box.getMessage().getString().startsWith("Search species"))
+            .findFirst().orElseThrow(() -> new IllegalStateException("Actual search widget missing"));
+        search.setValue(request.speciesId());
+        // Select the exact loaded species through its real result-row control, even if
+        // other pack entries also contain this registry-ID search fragment.
+        var matches = DexSearch.filter(CobblemonData.catalog(), request.speciesId(), "all", null);
+        int wanted = -1;
+        for (int i = 0; i < matches.size(); i++) if (matches.get(i).id().equals(request.speciesId())) { wanted = i; break; }
+        if (wanted < 0) throw new IllegalStateException("Requested UI species absent from loaded catalog");
+        int passed = 0;
+        for (int page = 0; page < 128; page++) {
+            List<AbstractButton> rows = screen.children().stream().filter(child -> child instanceof AbstractButton && !(child instanceof Button))
+                .map(child -> (AbstractButton) child).filter(button -> button.visible).sorted(Comparator.comparingInt(AbstractButton::getY)).toList();
+            if (wanted - passed < rows.size()) { rows.get(wanted - passed).onPress(); break; }
+            passed += rows.size();
+            Button next = screen.children().stream().filter(child -> child instanceof Button)
+                .map(child -> (Button) child).filter(button -> button.getMessage().getString().equals("Next ›") && button.active)
+                .findFirst().orElseThrow(() -> new IllegalStateException("Exact species row cannot be reached"));
+            next.onPress();
+        }
+        var controls = variantControls(minecraft);
+        for (int i = 0; i < 128 && !controls.form().getMessage().getString().equals(request.form()); i++) {
+            if (!controls.form().active) break;
+            controls.form().onPress();
+        }
+        boolean currentlyShiny = controls.shiny().getMessage().getString().equals("Shiny");
+        if (currentlyShiny != request.shiny()) controls.shiny().onPress();
+    }
+
+    private static VariantControls variantControls(Minecraft minecraft) {
+        if (!(minecraft.screen instanceof DexScreen screen)) throw new IllegalStateException("Actual Dex controls are not visible");
+        int controlsY = screen.height < 300 ? 148 : 174;
+        var buttons = screen.children().stream().filter(child -> child instanceof Button)
+            .map(child -> (Button) child).filter(button -> button.visible && button.getY() == controlsY)
+            .sorted(Comparator.comparingInt(Button::getX)).toList();
+        if (buttons.size() != 2) throw new IllegalStateException("Expected actual form and shiny controls; found " + buttons.size());
+        return new VariantControls(buttons.getFirst(), buttons.getLast());
+    }
+
+    private static void mapEvidence(Minecraft minecraft) {
+        if (screenshotPending != null) return;
+        if (mapEvidence == null) {
+            var service = ClientRuntime.portraits();
+            rendersBeforeMap = service.metrics().rendered();
+            mapEvidence = new MapApiEvidenceScreen(service, normal);
+            minecraft.setScreen(mapEvidence);
+            stageTicks = 0;
+            return;
+        }
+        if (stageTicks < 20) return;
+        check("optional-map-texture-actually-rendered", minecraft.screen == mapEvidence
+            && mapEvidence.authorizedTextureDrawn() && mapEvidence.deniedIconsAbsent()
+            && ClientRuntime.portraits().metrics().rendered() == rendersBeforeMap,
+            "Labeled CI-only optional-map screen actually blitted the shared cached texture; denied cases drew no icon");
+        REPORT.put("optional_map_render_evidence", "Actual in-game CI fixture screen; synthetic authorization only; not Xaero integration");
+        screenshotPending = "smoke-map-api-" + PHASE + ".png";
+        move(Stage.UI_RESTORE);
+    }
+
+    private static void restoreEvidenceUi(Minecraft minecraft) {
+        if (screenshotPending != null) return;
+        var service = ClientRuntime.portraits();
         rendersBeforeReopen = service.metrics().rendered();
-        Minecraft.getInstance().setScreen(null);
+        minecraft.setScreen(null);
         long start = System.nanoTime();
         ClientRuntime.open();
         REPORT.put("warm_dex_reopen_call_ms", (System.nanoTime() - start) / 1_000_000.0);
         move(Stage.WARM_OPEN);
     }
+
+    private record VariantControls(Button form, Button shiny) {}
 
     private static void warmOpen(Minecraft minecraft) {
         var service = ClientRuntime.portraits();

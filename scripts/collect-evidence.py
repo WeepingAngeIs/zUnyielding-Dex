@@ -1,0 +1,117 @@
+"""Collect original CI captures and explicitly scoped results; never collect worlds or player data."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+
+if os.environ.get("GITHUB_ACTIONS") != "true":
+    raise SystemExit("Evidence collection runs in GitHub Actions only.")
+
+root = Path.cwd()
+destination = root / "build/evidence"
+destination.mkdir(parents=True, exist_ok=True)
+commit = os.environ["GITHUB_SHA"]
+run_url = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
+scope = "Actual Minecraft 1.21.1 / NeoForge 21.1.249 / Cobblemon 1.8.4 client and disposable localhost server, software OpenGL; not the full Unyielding pack or a live Xaero integration."
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+def scenario(name):
+    if "coexistence-new-art" in name:
+        return "Actual Dex renders one newly requested portrait while Cobbledex, optimizer and EMI are loaded"
+    if "small" in name:
+        return "Actual Dex at 320×240 logical size (960×720 window, GUI scale 3)"
+    if "reloaded" in name:
+        return "Actual Dex after native resource reload; consult results for cache reuse"
+    if "shiny" in name:
+        return "Actual Dex shiny preview"
+    if "alolan" in name or "alternate" in name:
+        return "Actual Dex alternate-form preview"
+    if "missing" in name:
+        return "Actual Dex custom species/form without artwork"
+    if "map" in name:
+        return "Optional map API test fixture only; not Xaero integration"
+    return "Actual Dex first visible page"
+
+# A narrow allowlist excludes worlds, saves, accounts, player records, downloaded
+# dependencies, pack overrides and source textures. PNG captures remain byte-for-byte original.
+patterns = [
+    "run-smoke-client/smoke-*.png",
+    "run-smoke-client/smoke-client-*.json",
+    "run-smoke-server/smoke-server.json",
+    "run-smoke-server/smoke-progress-seed-*.json",
+    "run-smoke-server/logs/latest.log",
+    "run-smoke-client/logs/latest.log",
+    "build/smoke/*-process.log",
+    "build/smoke/coexistence-inputs.json",
+    "build/fullpack-provenance.json",
+    "run-fullpack-client/smoke-*.png",
+    "run-fullpack-client/smoke-client-*.json",
+    "run-fullpack-server/smoke-server.json",
+    "run-fullpack-server/smoke-progress-seed-*.json",
+    "run-fullpack-server/logs/latest.log",
+    "run-fullpack-client/logs/latest.log",
+    "build/test-results/test/TEST-*.xml",
+]
+files = []
+captures = []
+for pattern in patterns:
+    for source in sorted(root.glob(pattern)):
+        relative = source.relative_to(root)
+        target = destination / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, target)
+        item = {"file": relative.as_posix(), "sha256": digest(source), "bytes": source.stat().st_size}
+        files.append(item)
+        if source.suffix == ".png":
+            phase = "coexistence" if "coexistence" in source.name else "warm / fresh JVM" if "warm" in source.name else "cold"
+            capture_scope = scope
+            if "fullpack" in relative.as_posix():
+                capture_scope = "Actual client using a public Unyielding 1.0.14-derived fixture. Read fullpack-provenance.json for every omission/substitution; software OpenGL and synthetic disposable world, not the user's installation."
+                phase = "derived-pack " + phase
+            elif phase == "coexistence":
+                capture_scope += " Targeted coexistence adds exact public Cobbledex 2.32.18, optimizer beta.2 and EMI 1.1.24; see dependency hashes."
+            captures.append({**item, "scenario": scenario(source.name),
+                             "phase": phase,
+                             "original_in_game_capture": True, "run": run_url, "commit": commit, "scope": capture_scope})
+
+jars = [{"file": p.name, "sha256": digest(p)} for p in sorted((root / "build/libs").glob("unyielding-dex-*.jar"))
+        if not p.name.endswith("-sources.jar")]
+manifest = {
+    "project": "Unyielding Dex", "commit": commit, "run": run_url,
+    "run_attempt": os.environ.get("GITHUB_RUN_ATTEMPT", "1"),
+    "scope": scope,
+    "runtime_loading": "ModDevGradle development classpath compiled at this exact commit; JARs below were built in the same job. CI-only fixtures are excluded from the delivery JAR.",
+    "built_jars": jars,
+    "fullpack_prepare_outcome": os.environ.get("FULLPACK_PREPARE_OUTCOME", "not attempted"),
+    "fullpack_runtime_outcome": os.environ.get("FULLPACK_RUNTIME_OUTCOME", "not attempted"),
+    "delivery_gate": "The separate test JAR artifact is uploaded only when compilation, unit tests, baseline cold/warm client phases and targeted coexistence pass. The broader derived-pack attempt is reported separately and does not silently determine this gate.",
+    "headless_evidence": "Unit tests and dedicated-server checks have logs/results and no screenshot. Client screenshots do not prove those headless checks.",
+    "privacy": "Only synthetic disposable fixture state. No user installation, player save, credentials or extracted artwork is included.",
+    "captures": captures, "files": files,
+}
+(destination / "EVIDENCE.json").write_text(json.dumps(manifest, indent=2) + "\n")
+lines = ["# Unyielding Dex — verification evidence", "", f"- Run: {run_url}", f"- Commit: `{commit}`", "",
+         scope, "", manifest["runtime_loading"], "", "## Original in-game screenshots", ""]
+if captures:
+    lines += ["| Capture | Scenario | Phase |", "| --- | --- | --- |"]
+    for capture in captures:
+        lines.append(f"| [{Path(capture['file']).name}]({capture['file']}) | {capture['scenario']} | {capture['phase']} |")
+else:
+    lines += ["No screenshot was completed in this run. See the client results/logs for the failure stage."]
+lines += ["", "## Headless checks", "", manifest["headless_evidence"], "",
+          "Unit XML: `build/test-results/test/`. Server results: `run-smoke-server/smoke-server.json`.", "",
+          "## Broader pack attempt", "",
+          f"Preparation: **{manifest['fullpack_prepare_outcome'] or 'not attempted'}**. Runtime: **{manifest['fullpack_runtime_outcome'] or 'not attempted'}**.", "",
+          "This separately reported attempt does not turn baseline results into full-pack evidence. See `build/fullpack-provenance.json` and the fullpack logs/results for its actual coverage and deviations.", "",
+          "## Exact build identity", ""]
+for jar in jars:
+    lines.append(f"- `{jar['file']}` — SHA-256 `{jar['sha256']}`")
+lines += ["", manifest["delivery_gate"], "", "Every captured file's SHA-256 is recorded in `EVIDENCE.json`.", "",
+          "## Earlier evidence retained", "",
+          "[Run 46516732329](https://github.com/WeepingAngeIs/zUnyielding-Dex/actions/runs/46516732329) has passing unit/server and early native-client checks, followed by a fixture form-lookup failure. It has no Dex screenshot. This evidence is retained rather than recreated as a visual demo.", "",
+          manifest["privacy"], ""]
+(destination / "README.md").write_text("\n".join(lines))
+print(f"Collected {len(captures)} original screenshots and {len(files) - len(captures)} log/result files for {commit}")

@@ -22,9 +22,11 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           cache-read-only: false
+      - name: Reserve time for evidence collection
+        run: date +%s > .ci-verification-start
       - name: Compile and run verification
         run: ./gradlew --no-daemon clean build smokeClasses
-      - name: Disposable dedicated server and cold / warm client
+      - name: Disposable server, cold / warm client and targeted coexistence
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
           ALSOFT_DRIVERS: 'null'
@@ -44,19 +46,40 @@ jobs:
           path: build/delivery/
           if-no-files-found: error
           retention-days: 30
+      - name: Preserve baseline visual evidence before the broader attempt
+        if: success()
+        run: python3 scripts/collect-evidence.py
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: unyielding-dex-evidence-${{ github.sha }}
+          path: build/evidence/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Prepare public Unyielding-derived pack fixture
+        id: fullpack_prepare
+        if: success()
+        continue-on-error: true
+        run: python3 scripts/prepare-pack-fixture.py
+      - name: Attempt derived-pack cold / warm runtime
+        id: fullpack_runtime
+        if: success() && steps.fullpack_prepare.outcome == 'success'
+        continue-on-error: true
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          ALSOFT_DRIVERS: 'null'
+        run: xvfb-run -a -s '-screen 0 1280x800x24' python3 scripts/ci-smoke.py --fullpack
+      - name: Consolidate original screenshots and scoped evidence
+        if: always()
+        env:
+          FULLPACK_PREPARE_OUTCOME: ${{ steps.fullpack_prepare.outcome }}
+          FULLPACK_RUNTIME_OUTCOME: ${{ steps.fullpack_runtime.outcome }}
+        run: python3 scripts/collect-evidence.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: verification-${{ github.sha }}
-          path: |
-            build/reports/tests/
-            build/test-results/
-            build/smoke/
-            run-smoke-server/smoke-server.json
-            run-smoke-server/smoke-progress-seed-*.json
-            run-smoke-client/smoke-client-*.json
-            run-smoke-client/smoke-*.png
-            run-smoke-server/logs/latest.log
-            run-smoke-client/logs/latest.log
+          name: unyielding-dex-evidence-${{ github.sha }}
+          path: build/evidence/
+          overwrite: true
           if-no-files-found: ignore
           retention-days: 30

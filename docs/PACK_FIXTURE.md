@@ -1,0 +1,81 @@
+# Public Unyielding-derived CI fixture
+
+`scripts/prepare-pack-fixture.py` is a GitHub Actions-only preparation step. It does
+not build or launch the game. Run it after the baseline dependencies have resolved:
+
+```sh
+python3 scripts/prepare-pack-fixture.py
+```
+
+It returns zero only when preparation is complete and sets `runtime_ready: true`
+in `build/fullpack-provenance.json`. A preparation failure is an explicit failed or
+blocked attempt, not a passing full-pack result. The runtime launcher must check the
+return code and this flag before using the staged files.
+
+## Source and explicit differences
+
+The public source is [Cobblemon Unyielding 1.0.14, file 9606006](https://www.curseforge.com/minecraft/modpacks/cobblemon-unyielding/files/9606006),
+project 1725404. The preparer resolves that published archive through the public
+Curse Maven project/file interface and requires its SHA-256 to match the supplied
+reference: `e8ca8063be848a7e7658eb7bc8cd0dc08da06cf5b8e33f7fe7e3ddac23f5e0a0`.
+
+This is an **Unyielding-derived standalone replacement fixture**, not an exact
+reproduction of the user's current installation or supplied 1.0.15 archive:
+
+- EMIAccelerator project 1542062/file 8443308 is explicitly omitted because its
+  pinned official project/file pages are unavailable.
+- Original CobbleDex project 1458447/file 9396631 is explicitly omitted for the
+  standalone replacement profile. Its own full-roster generation would measure a
+  different scenario. A separate coexistence phase uses exact public CobbleDex
+  2.32.18, optimizer beta.2 and EMI.
+- Cobblemon 1.8.4 is supplied by the already-pinned development classpath, avoiding
+  a duplicate mod. Its resolved bytes and metadata are recorded.
+- Kotlin for Forge is likewise supplied by the development classpath. This is a
+  disclosed **5.12.0 to 5.13.0 substitution**, not a same-version deduplication.
+- The runtime fixture supplies a localhost-only disposable world, reduced view and
+  simulation distances, controlled GUI/window settings and independent cache paths.
+- Original account, server-list, user options, keybinding, save and cache data are
+  excluded. Every excluded override path is recorded without its contents. Only
+  the original resource-pack order is retained from Default Options.
+- Shader archives are retained on the client, but shaders are explicitly disabled
+  for the software-OpenGL fixture. The supplied pack already disables Iris shaders.
+
+Other required unresolved artifacts fail preparation. They are never silently
+omitted. Metadata declaring CLIENT dependencies is not treated as proof that a
+NeoForge mod is physically client-only; dedicated-server linkage failures remain
+possible and must be reported by the runtime phase.
+
+## Staging and privacy
+
+- Mod JARs: `build/fullpack-mods/*.jar`.
+- Isolated game directories: `run-fullpack-server` and `run-fullpack-client`.
+- Intermediate public downloads: `build/fullpack-downloads`.
+- **The only evidence artifact from preparation:** `build/fullpack-provenance.json`.
+
+The JSON records public coordinates/source URLs, resolved hashes and mod versions,
+explicit omissions, baseline substitutions, safe extraction hashes and failures.
+It contains no image/audio/pack bytes, account values, server lists or credentials.
+Do not commit or upload the staged JARs, original overrides, packs, game directories
+or caches. Public downloads remain ephemeral runtime inputs.
+
+The client launcher must include `resourcePacks:` followed by the JSON serialization
+of the provenance report's `resource_pack_order` when it generates controlled client
+options. The Global Packs relative directory policy is retained, including loading
+the pack's resource directories as datapacks. Resource filenames explicitly used
+by the verified source's enabled-pack list are preserved.
+Every selected `file/...` ID must resolve to a staged client resource pack or
+preparation fails explicitly. Builtin/generated IDs are listed as requiring actual
+runtime confirmation. Other original filenames are retained when provided by a
+safe Content-Disposition or final public download URL.
+
+## Bounds and interpretation
+
+Preparation has an eight-minute maximum, at most eight download workers, a 512 MiB
+per-download limit and a 4 GiB aggregate transfer limit. It additionally stops by
+30 minutes after `.ci-verification-start`, reserving five minutes in the overall
+35-minute job for cleanup and evidence. It rejects unsafe paths, symbolic links,
+encrypted entries, unexpected source hashes and duplicate staging targets.
+
+The standard GitHub-hosted runner and software renderer do not reproduce the user's
+GPU, live world or full server load. Report cold/warm timings as results for this
+named derived fixture; preparation success alone is not gameplay verification.

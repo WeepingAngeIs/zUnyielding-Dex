@@ -5,6 +5,8 @@ plugins {
 group = 'dev.anya.unyieldingdex'
 version = mod_version
 base { archivesName = 'unyielding-dex' }
+def smokePhase = providers.gradleProperty('smoke_phase').getOrElse('cold')
+def fullPackSmoke = smokePhase.startsWith('fullpack-')
 java { toolchain.languageVersion = JavaLanguageVersion.of(21); withSourcesJar() }
 sourceSets {
     smoke {
@@ -34,19 +36,20 @@ neoForge {
         smokeServer {
             server()
             sourceSet = sourceSets.smoke
-            gameDirectory = file('run-smoke-server')
+            gameDirectory = file(fullPackSmoke ? 'run-fullpack-server' : 'run-smoke-server')
             programArgument '--nogui'
             systemProperty 'unyieldingdex.smoke.keepAlive', 'true'
-            jvmArgument '-Xmx2G'
+            jvmArgument(fullPackSmoke ? '-Xmx3G' : '-Xmx2G')
         }
         smokeClient {
             client()
             sourceSet = sourceSets.smoke
-            gameDirectory = file('run-smoke-client')
+            gameDirectory = file(fullPackSmoke ? 'run-fullpack-client' : 'run-smoke-client')
             programArguments.addAll '--quickPlayMultiplayer', '127.0.0.1:25565', '--width', '1000', '--height', '700'
-            systemProperty 'unyieldingdex.smoke.phase', providers.gradleProperty('smoke_phase').getOrElse('cold')
+            systemProperty 'unyieldingdex.smoke.phase', smokePhase
+            systemProperty 'unyieldingdex.smoke.fullpack', Boolean.toString(fullPackSmoke)
             systemProperty 'unyieldingdex.smoke.client', 'true'
-            jvmArgument '-Xmx3G'
+            jvmArgument(fullPackSmoke ? '-Xmx6G' : '-Xmx3G')
         }
     }
 }
@@ -54,6 +57,10 @@ dependencies {
     implementation "maven.modrinth:cobblemon:${cobblemon_version_id}"
     implementation 'org.jetbrains.kotlin:kotlin-stdlib:2.2.20'
     runtimeOnly "maven.modrinth:kotlin-for-forge:${kotlinforforge_version_id}"
+    // Only optional disposable verification runs see these. The product has none
+    // of these dependencies and its ordinary/baseline runs remain independent.
+    if (smokePhase == 'coexistence') smokeRuntimeOnly fileTree(dir: 'build/coexistence-mods', include: '*.jar')
+    if (fullPackSmoke) smokeRuntimeOnly fileTree(dir: 'build/fullpack-mods', include: '*.jar')
     testImplementation platform('org.junit:junit-bom:5.11.4')
     testImplementation 'org.junit.jupiter:junit-jupiter'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
