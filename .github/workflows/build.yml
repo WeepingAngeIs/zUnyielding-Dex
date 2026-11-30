@@ -5,6 +5,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: unyielding-dex-${{ github.ref }}
   cancel-in-progress: true
@@ -13,6 +14,10 @@ jobs:
     # Standard GitHub-hosted runner; this repository is public. No larger/paid runner.
     runs-on: ubuntu-24.04
     timeout-minutes: 35
+    env:
+      # Explicit continuation mode reuses completed baseline evidence and checks
+      # that the product JAR is byte-for-byte unchanged before pack-only work.
+      PACK_ONLY: ${{ contains(github.event.head_commit.message, '[pack-only]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -25,14 +30,38 @@ jobs:
       - name: Reserve time for evidence collection
         run: date +%s > .ci-verification-start
       - name: Compile and run verification
+        if: env.PACK_ONLY != 'true'
         run: ./gradlew --no-daemon clean build smokeClasses
+      - name: Compile pack fixture and reproduce the already-tested JAR
+        if: env.PACK_ONLY == 'true'
+        run: |
+          ./gradlew --no-daemon clean jar smokeClasses
+          python3 - <<'PY'
+          import hashlib
+          from pathlib import Path
+          jar = Path('build/libs/unyielding-dex-0.1.0-test.1.jar')
+          expected = '5c0e8a64c011447171cb7758726040e1a27b4472eb61559fd511518e492f3e2f'
+          actual = hashlib.sha256(jar.read_bytes()).hexdigest()
+          if actual != expected:
+              raise SystemExit('Product JAR differs from the tested baseline; pack-only reuse is invalid')
+          print('Verified unchanged tested product JAR:', actual)
+          PY
+      - name: Reuse completed baseline screenshots and results
+        if: env.PACK_ONLY == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: unyielding-dex-evidence-d23e05f40d65e6bd15282dae5410d0d1b2cbc858
+          run-id: 46521807630
+          github-token: ${{ github.token }}
+          path: build/previous-evidence
       - name: Disposable server, cold / warm client and targeted coexistence
+        if: env.PACK_ONLY != 'true'
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
           ALSOFT_DRIVERS: 'null'
         run: xvfb-run -a -s '-screen 0 1280x800x24' python3 scripts/ci-smoke.py
       - name: Record exact test artifact
-        if: success()
+        if: success() && env.PACK_ONLY != 'true'
         run: |
           mkdir -p build/delivery
           cp build/libs/unyielding-dex-*-test.*.jar build/delivery/ || cp build/libs/unyielding-dex-*.jar build/delivery/
@@ -40,7 +69,7 @@ jobs:
           sha256sum build/delivery/*.jar > build/delivery/SHA256SUMS.txt
           printf '%s\n' "$GITHUB_SHA" > build/delivery/COMMIT.txt
       - uses: actions/upload-artifact@v4
-        if: success()
+        if: success() && env.PACK_ONLY != 'true'
         with:
           name: unyielding-dex-test-${{ github.sha }}
           path: build/delivery/

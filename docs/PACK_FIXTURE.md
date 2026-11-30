@@ -55,6 +55,11 @@ possible and must be reported by the runtime phase.
 The JSON records public coordinates/source URLs, resolved hashes and mod versions,
 explicit omissions, baseline substitutions, safe extraction hashes and failures.
 It contains no image/audio/pack bytes, account values, server lists or credentials.
+Legitimate Jar-in-Jar aggregate libraries, including Kotlin for Forge's all-in-one
+distribution, are inspected without extraction or execution. Their declared embedded
+coordinates, versions, sizes, hashes and any nested mod identities are recorded.
+Embedded versions describe the downloaded packaging; they are not inferred from
+the separately declared compile-time dependency versions.
 Do not commit or upload the staged JARs, original overrides, packs, game directories
 or caches. Public downloads remain ephemeral runtime inputs.
 
@@ -63,6 +68,10 @@ of the provenance report's `resource_pack_order` when it generates controlled cl
 options. The Global Packs relative directory policy is retained, including loading
 the pack's resource directories as datapacks. Resource filenames explicitly used
 by the verified source's enabled-pack list are preserved.
+The fifth manifest resource pack, Fresh Animations: Player Extension
+(`1281029/8245230`), retains its official `FA+Player-v1.1.zip` filename but is not
+added to the enabled order. The selected More Cosmetics archive already comes
+from the original overrides under its selected filename.
 Every selected `file/...` ID must resolve to a staged client resource pack or
 preparation fails explicitly. Builtin/generated IDs are listed as requiring actual
 runtime confirmation. Other original filenames are retained when provided by a

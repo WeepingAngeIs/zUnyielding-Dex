@@ -57,6 +57,33 @@ patterns = [
 ]
 files = []
 captures = []
+reused_baseline = None
+previous = root / "build/previous-evidence"
+if (previous / "EVIDENCE.json").is_file():
+    prior = json.loads((previous / "EVIDENCE.json").read_text())
+    if prior.get("commit") != "d23e05f40d65e6bd15282dae5410d0d1b2cbc858":
+        raise RuntimeError("Unexpected baseline evidence identity")
+    prefix = Path("baseline-46521807630")
+    reused_baseline = {"run": prior["run"], "commit": prior["commit"],
+                       "built_jars": prior["built_jars"], "directory": prefix.as_posix(),
+                       "scope": "Original completed baseline, unit/server and targeted coexistence evidence; not rerun in this continuation."}
+    for original in prior["files"]:
+        relative = Path(original["file"])
+        source = (previous / relative).resolve()
+        if not source.is_relative_to(previous.resolve()) or not source.is_file() or digest(source) != original["sha256"]:
+            raise RuntimeError("Invalid or changed baseline evidence file")
+        target = destination / prefix / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, target)
+        files.append({**original, "file": (prefix / relative).as_posix(), "reused": True,
+                      "origin_run": prior["run"], "origin_commit": prior["commit"]})
+    for name in ("EVIDENCE.json", "README.md"):
+        source = previous / name
+        shutil.copyfile(source, destination / prefix / name)
+        files.append({"file": (prefix / name).as_posix(), "sha256": digest(source), "bytes": source.stat().st_size,
+                      "reused": True, "origin_run": prior["run"], "origin_commit": prior["commit"]})
+    for original in prior["captures"]:
+        captures.append({**original, "file": (prefix / original["file"]).as_posix(), "reused": True})
 for pattern in patterns:
     for source in sorted(root.glob(pattern)):
         relative = source.relative_to(root)
@@ -85,6 +112,7 @@ manifest = {
     "scope": scope,
     "runtime_loading": "ModDevGradle development classpath compiled at this exact commit; JARs below were built in the same job. CI-only fixtures are excluded from the delivery JAR.",
     "built_jars": jars,
+    "reused_baseline": reused_baseline,
     "fullpack_prepare_outcome": os.environ.get("FULLPACK_PREPARE_OUTCOME", "not attempted"),
     "fullpack_runtime_outcome": os.environ.get("FULLPACK_RUNTIME_OUTCOME", "not attempted"),
     "delivery_gate": "The separate test JAR artifact is uploaded only when compilation, unit tests, baseline cold/warm client phases and targeted coexistence pass. The broader derived-pack attempt is reported separately and does not silently determine this gate.",
@@ -94,15 +122,21 @@ manifest = {
 }
 (destination / "EVIDENCE.json").write_text(json.dumps(manifest, indent=2) + "\n")
 lines = ["# Unyielding Dex — verification evidence", "", f"- Run: {run_url}", f"- Commit: `{commit}`", "",
-         scope, "", manifest["runtime_loading"], "", "## Original in-game screenshots", ""]
+         scope, "", manifest["runtime_loading"], ""]
+if reused_baseline:
+    lines += ["## Reused completed baseline", "",
+              f"The original baseline and coexistence captures/results below remain attributed to [{reused_baseline['run']}]({reused_baseline['run']}) at `{reused_baseline['commit']}`. They were copied byte-for-byte with SHA-256 checks; those completed tests were not rerun.", "",
+              "This continuation reproduces and checks the exact tested JAR checksum before attempting the broader pack. Each image retains its original run and commit.", ""]
+lines += ["## Original in-game screenshots", ""]
 if captures:
-    lines += ["| Capture | Scenario | Phase |", "| --- | --- | --- |"]
+    lines += ["| Capture | Scenario | Phase | Actual run / commit |", "| --- | --- | --- | --- |"]
     for capture in captures:
-        lines.append(f"| [{Path(capture['file']).name}]({capture['file']}) | {capture['scenario']} | {capture['phase']} |")
+        lines.append(f"| [{Path(capture['file']).name}]({capture['file']}) | {capture['scenario']} | {capture['phase']} | [Run]({capture['run']}) · `{capture['commit'][:12]}` |")
 else:
     lines += ["No screenshot was completed in this run. See the client results/logs for the failure stage."]
+baseline_prefix = "baseline-46521807630/" if reused_baseline else ""
 lines += ["", "## Headless checks", "", manifest["headless_evidence"], "",
-          "Unit XML: `build/test-results/test/`. Server results: `run-smoke-server/smoke-server.json`.", "",
+          f"Unit XML: `{baseline_prefix}build/test-results/test/`. Server results: `{baseline_prefix}run-smoke-server/smoke-server.json`.", "",
           "## Broader pack attempt", "",
           f"Preparation: **{manifest['fullpack_prepare_outcome'] or 'not attempted'}**. Runtime: **{manifest['fullpack_runtime_outcome'] or 'not attempted'}**.", "",
           "This separately reported attempt does not turn baseline results into full-pack evidence. See `build/fullpack-provenance.json` and the fullpack logs/results for its actual coverage and deviations.", "",

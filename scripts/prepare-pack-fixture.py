@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import concurrent.futures
 import hashlib
+import io
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -80,8 +81,10 @@ ASSET_KINDS = {
     1395613: "datapack", 1600691: "datapack", 1390000: "datapack",
     1333295: "datapack", 1268754: "datapack", 1367962: "datapack",
 }
-# These exact file names are referenced by the public pack's Default Options order.
+# Preserve names required by Default Options, plus the official name of the
+# remaining manifest resource pack. Staging a pack does not enable it.
 RESOURCE_ALIASES = {
+    1281029: (8245230, "FA+Player-v1.1.zip"),
     958737: (9506114, "E19-Cobblemon-Minimap-Icons.zip"),
     580683: (5944547, "LowOnFire 1.21.3.zip"),
     1118199: (8642626, "RCT Trainers+ [1.7] v2.2.zip"),
@@ -225,7 +228,60 @@ def small_member(archive: zipfile.ZipFile, name: str, maximum: int = 2 * MIB) ->
     return archive.read(info)
 
 
-def inspect_artifact(path: Path, expected_kind: str | None) -> dict:
+def inspect_jarjar(archive: zipfile.ZipFile, budget: Budget | None) -> list[dict]:
+    """Validate declared nested libraries without extracting or executing any code."""
+    metadata = json.loads(small_member(archive, "META-INF/jarjar/metadata.json"))
+    jars = metadata.get("jars") if isinstance(metadata, dict) else None
+    if not isinstance(jars, list) or len(jars) > 128:
+        raise PreparationError("Invalid or oversized Jar-in-Jar metadata")
+    rows, paths = [], set()
+    expanded_bytes = 0
+    for declared in jars:
+        if budget:
+            budget.remaining()
+        if not isinstance(declared, dict) or not isinstance(declared.get("path"), str):
+            raise PreparationError("Invalid Jar-in-Jar library declaration")
+        path = declared["path"]
+        safe_relative(path)
+        if len(path) > 1024 or not path.endswith(".jar") or path in paths:
+            raise PreparationError("Unsafe or duplicate Jar-in-Jar library path")
+        paths.add(path)
+        if path not in archive.namelist():
+            raise PreparationError("Declared Jar-in-Jar library is missing from its container")
+        info = archive.getinfo(path)
+        expanded_bytes += info.file_size
+        if (info.is_dir() or stat.S_ISLNK(info.external_attr >> 16) or info.flag_bits & 1
+                or info.file_size > 64 * MIB or expanded_bytes > 256 * MIB):
+            raise PreparationError("Jar-in-Jar libraries exceed safe inspection bounds")
+        raw = small_member(archive, path, 64 * MIB)
+        identifier, version = declared.get("identifier", {}), declared.get("version", {})
+        if not isinstance(identifier, dict) or not isinstance(version, dict):
+            raise PreparationError("Invalid Jar-in-Jar identity/version metadata")
+        row = {"path": path, "group": str(identifier.get("group", ""))[:256],
+               "artifact": str(identifier.get("artifact", "unknown"))[:256],
+               "artifact_version": str(version.get("artifactVersion", "unknown"))[:256],
+               "version_range": str(version.get("range", "unknown"))[:256],
+               "bytes": len(raw), "sha256": hashlib.sha256(raw).hexdigest(), "mods": []}
+        with zipfile.ZipFile(io.BytesIO(raw)) as nested:
+            if len(nested.infolist()) > 200_000:
+                raise PreparationError("Nested library ZIP directory exceeds the entry limit")
+            names = set(nested.namelist())
+            row["contains_java_classes"] = any(name.endswith(".class") for name in names)
+            toml_path = next((name for name in ("META-INF/neoforge.mods.toml", "META-INF/mods.toml") if name in names), None)
+            if toml_path:
+                mod_metadata = tomllib.loads(small_member(nested, toml_path).decode("utf-8"))
+                row["metadata_path"] = toml_path
+                row["mods"] = [{"id": str(mod.get("modId", "unknown"))[:256],
+                                "version": str(mod.get("version", "unknown"))[:256]}
+                               for mod in mod_metadata.get("mods", [])]
+            if not row["contains_java_classes"] and not toml_path and not {
+                    "fabric.mod.json", "META-INF/jarjar/metadata.json"}.intersection(names):
+                raise PreparationError("Declared nested library has no Java or loader metadata")
+        rows.append(row)
+    return rows
+
+
+def inspect_artifact(path: Path, expected_kind: str | None, budget: Budget | None = None) -> dict:
     with zipfile.ZipFile(path) as archive:
         if len(archive.infolist()) > 200_000:
             raise PreparationError("Artifact ZIP directory exceeds the entry limit")
@@ -236,6 +292,10 @@ def inspect_artifact(path: Path, expected_kind: str | None) -> dict:
             lines = small_member(archive, "META-INF/MANIFEST.MF").decode("utf-8", "replace")
             lines = re.sub(r"\r?\n ", "", lines)
             manifest = dict(line.split(": ", 1) for line in lines.splitlines() if ": " in line)
+        embedded = inspect_jarjar(archive, budget) if "META-INF/jarjar/metadata.json" in names else []
+        if embedded:
+            result["embedded_libraries"] = embedded
+            result["packaging"] = "jar-in-jar"
         toml_path = next((name for name in ("META-INF/neoforge.mods.toml", "META-INF/mods.toml") if name in names), None)
         if toml_path:
             metadata = tomllib.loads(small_member(archive, toml_path).decode("utf-8"))
@@ -254,8 +314,11 @@ def inspect_artifact(path: Path, expected_kind: str | None) -> dict:
             result["fabric_environment"] = str(metadata.get("environment", "*"))[:64]
             result["loader"] = "fabric-metadata-only; runtime compatibility not inferred"
         elif expected_kind is None and not any(name.endswith(".class") for name in names):
-            raise PreparationError("Expected mod has neither readable mod metadata nor Java classes")
-        if expected_kind and (toml_path or "fabric.mod.json" in names):
+            if not embedded:
+                raise PreparationError("Expected mod has no mod metadata, Java classes, or valid Jar-in-Jar libraries")
+            result["metadata_path"] = "META-INF/jarjar/metadata.json"
+            result["loader"] = "Jar-in-Jar aggregate; embedded identities recorded without executing code"
+        if expected_kind and (toml_path or "fabric.mod.json" in names or embedded):
             raise PreparationError("Pinned asset unexpectedly contains mod-loader metadata")
         if expected_kind in ("resourcepack", "datapack") and "pack.mcmeta" not in names:
             raise PreparationError("Pinned pack has no root pack.mcmeta")
@@ -287,7 +350,7 @@ def resolve_one(entry: dict, budget: Budget) -> dict:
     try:
         result.update(fetch(project, file_id, path, budget))
         kind = ASSET_KINDS.get(project)
-        result.update(inspect_artifact(path, kind))
+        result.update(inspect_artifact(path, kind, budget))
         filename = f"cf-{project}-{file_id}.zip"
         original_name = result.get("public_response_filename")
         if kind and original_name and original_name.lower().endswith(".zip"):
@@ -296,7 +359,9 @@ def resolve_one(entry: dict, budget: Budget) -> dict:
             expected, filename = RESOURCE_ALIASES[project]
             if file_id != expected:
                 raise PreparationError("Pinned resource filename mapping changed")
-            result["filename_mapping_source"] = "Verified public 1.0.14 Default Options resource order"
+            result["filename_mapping_source"] = (
+                "https://www.curseforge.com/minecraft/texture-packs/fa-player-extension/files/8245230"
+                if project == 1281029 else "Verified public 1.0.14 Default Options resource order")
         targets = []
         if kind is None:
             target = MODS / f"cf-{project}-{file_id}.jar"
@@ -348,7 +413,7 @@ def provided_entry(entry: dict, definition: dict, values: dict, budget: Budget) 
             "same_version": definition["original_version"] == definition["runtime_version"],
             "runtime_coordinate": f"maven.modrinth:{module}:{version_id}",
             "runtime_bytes": path.stat().st_size, "runtime_sha256": digest,
-            "runtime_metadata": inspect_artifact(path, None), "source_page": definition["source_url"]}
+            "runtime_metadata": inspect_artifact(path, None, budget), "source_page": definition["source_url"]}
 
 
 def safe_relative(name: str) -> PurePosixPath:
@@ -535,7 +600,12 @@ def main() -> int:
                     raise PreparationError("Explicit omission no longer matches the pinned file")
                 report["manifest_entries"].append({**entry, **rule, "status": "explicitly_omitted"})
             elif project in PROVIDED:
-                report["manifest_entries"].append(provided_entry(entry, PROVIDED[project], values, budget))
+                try:
+                    report["manifest_entries"].append(provided_entry(entry, PROVIDED[project], values, budget))
+                except Exception as failure:
+                    report["manifest_entries"].append({**entry, "status": "failed", "phase": "baseline_classpath_inspection",
+                                                       "error": safe_error(failure)})
+                    raise PreparationError(f"Classpath artifact {project}/{file_id} could not be inspected: {safe_error(failure)}") from failure
             else:
                 pending.append(entry)
         save_report(report)
