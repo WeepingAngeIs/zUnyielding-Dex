@@ -292,6 +292,7 @@ final class FullpackProvenance {
         result.put("configuration", actualConfiguration);
         result.put("reviewed_client_ids", strings(array(policy, "matched_client_ids", 512)));
         result.put("reviewed_metadata_candidates", metadataEvidenceRows(policy));
+        result.put("reviewed_alias_candidates", aliasEvidenceRows(policy));
         result.put("scope", "Inspected files only, with no configuration contents emitted. Classification alone never excuses an absent mod; the exact renamed artifact must also be observed on the server.");
         report.put("fullpack_pack_optimizer_policy", result);
         check(checks, "fullpack-pack-optimizer-policy-pinned", verified,
@@ -315,6 +316,22 @@ final class FullpackProvenance {
         boolean reviewedSource;
         if (classificationSource.equals("archived_pack_database")) {
             reviewedSource = reviewed.containsAll(matched);
+        } else if (classificationSource.equals("archived_pack_database_alias")) {
+            reviewedSource = true;
+            for (String id : matched) {
+                List<JsonObject> matches = new ArrayList<>();
+                for (JsonElement element : array(policy, "reviewed_alias_candidates", 16)) {
+                    JsonObject row = element.getAsJsonObject();
+                    if (text(row, "id").equals(id) && row.get("project_id").getAsInt() == project
+                        && row.get("file_id").getAsInt() == file
+                        && text(row, "sha256").equals(text(entry, "sha256"))) matches.add(row);
+                }
+                if (matches.size() != 1 || !reviewedSameJarAlias(matches.getFirst())) {
+                    reviewedSource = false;
+                } else {
+                    classificationEvidence.add(aliasEvidence(matches.getFirst()));
+                }
+            }
         } else if (classificationSource.equals("pinned_mod_metadata")) {
             reviewedSource = true;
             for (String id : matched) {
@@ -352,6 +369,40 @@ final class FullpackProvenance {
             "renamed_file", renamed, "verified_disable_evidence", verified,
             "classification_source", classificationSource, "classification_evidence", classificationEvidence));
         return verified;
+    }
+
+    private static boolean reviewedSameJarAlias(JsonObject row) {
+        // One reviewed, merged artifact carries two loader identities. The
+        // provider uses its Fabric identity for the archived database lookup;
+        // NeoForge uses its own TOML identity. This is not a general ID alias.
+        return text(row, "id").equals("betterbiomereblend")
+            && text(row, "provider_id").equals("betterbiomeblend")
+            && row.get("project_id").getAsInt() == 1018276
+            && row.get("file_id").getAsInt() == 6386138
+            && text(row, "sha256").equals("5f632bf837b9b3c28eeaa4182fef6b24634a492e793ca98e7ba1ec0ffbb11083")
+            && text(row, "runtime_metadata_path").equals("META-INF/neoforge.mods.toml")
+            && text(row, "provider_metadata_path").equals("fabric.mod.json")
+            && text(row, "database_id").equals("betterbiomeblend")
+            && text(row, "database_classification").equals("client");
+    }
+
+    private static List<Map<String, Object>> aliasEvidenceRows(JsonObject policy) {
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (JsonElement element : array(policy, "reviewed_alias_candidates", 16)) {
+            result.add(aliasEvidence(element.getAsJsonObject()));
+        }
+        return result;
+    }
+
+    private static Map<String, Object> aliasEvidence(JsonObject row) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("project_id", row.get("project_id").getAsInt());
+        result.put("file_id", row.get("file_id").getAsInt());
+        for (String key : List.of("id", "provider_id", "sha256", "runtime_metadata_path", "provider_metadata_path",
+            "database_id", "database_classification", "source_url", "observed_run_url", "rationale")) {
+            result.put(key, text(row, key));
+        }
+        return result;
     }
 
     private static boolean reviewedMetadataField(JsonObject row, String id) {

@@ -290,12 +290,45 @@ metadata path, field, value, source URL and prior observed run for each case.
 Preparation rechecks those metadata fields from the staged original JARs without
 executing them.
 
-The archived database list stays at **29 matched IDs**, including three already
-statically excluded from the server. There are **26 database-derived** and
-**18 metadata-derived** possible server renames, for **44 top-level candidates**.
-Run10's 45 disable log entries also include nested `betterbiomeblend`; that nested
-library is recorded as a bundled observation and does not create another
-top-level missing-ID exemption. Candidate counts do not establish actual removals.
+### One verified provider-ID alias
+
+[Run12](https://github.com/WeepingAngeIs/zUnyielding-Dex/actions/runs/46533660319)
+reached dedicated-server startup and passed the production-flag, version and
+content checks. Its remaining missing-ID failure was `betterbiomereblend`.
+The provider logged `betterbiomeblend` as `FABRIC`, changed its environment from
+`BOTH` to `CLIENT` using the archived database, and disabled it. Earlier wording
+that described this as a nested library was incorrect: both IDs belong to the
+same original **top-level** artifact.
+
+| Exact artifact | NeoForge declaration | Provider-selected declaration | Frozen database entry |
+| --- | --- | --- | --- |
+| [1018276/6386138](https://www.curseforge.com/projects/1018276/files/6386138), 275,755 bytes, version 1.5.2 | `META-INF/neoforge.mods.toml`: `betterbiomereblend` | `fabric.mod.json`: `betterbiomeblend`, `environment = "*"` | `betterbiomeblend` in `client`; neither ID is changed by the archived override. |
+
+The exact JAR SHA-256 is
+`5f632bf837b9b3c28eeaa4182fef6b24634a492e793ca98e7ba1ec0ffbb11083`.
+Its manifest contains `Fabric-Gradle-Version: 8.11` and
+`Fabric-Loader-Version: 0.16.9`, and it has no legacy `META-INF/mods.toml`.
+With the fixture's unchanged `cf-1018276-6386138.jar` filename, the
+[pinned provider parser](https://github.com/MarkusBordihn/BOs-Mods-Optimizer/blob/7b48e10882045b6e91fee558762e1b159d8ef228/Common/src/main/java/de/markusbordihn/modsoptimizer/data/ModFileParser.java)
+therefore selects the Fabric declaration before the fallback NeoForge path.
+The Fabric environment itself is `*`; the archived database supplies the client
+classification. This is a verified provider identity mapping, not a general
+inference that Fabric metadata makes an artifact client-only.
+
+Preparation rechecks the whole-file pin, both IDs and versions in the same JAR,
+the parser-selection evidence, and the provider ID's frozen client-list
+membership. The one global `reviewed_alias_candidates` row and per-entry
+`classification_source: archived_pack_database_alias` preserve both identities.
+`matched_ids` contains the actual NeoForge ID `betterbiomereblend`, keeping the
+ordinary declared-ID gate strict. Both staged copies and the original client
+bytes remain unchanged. An absent server ID still requires the exact regular
+`cf-1018276-6386138.jar.client` file with the pinned checksum and no original
+`.jar`; the alias alone grants no exemption.
+
+The direct archived database list stays at **29 matched IDs**, including three
+already statically excluded from the server. There are **26 direct database**,
+**18 metadata** and **one explicit database-alias** possible server renames,
+for **45 top-level candidates**. Candidate counts do not establish actual removals.
 ReactiveMusic's pinned archive is 294,837,148 bytes, so runtime whole-file checksum
 inspection streams within the existing 512 MiB artifact bound rather than loading
 the archive into memory or incorrectly applying a 256 MiB cutoff.

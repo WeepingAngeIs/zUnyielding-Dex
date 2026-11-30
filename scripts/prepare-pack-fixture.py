@@ -214,6 +214,8 @@ OPTIMIZER_SERVICE_SOURCE = "https://github.com/MarkusBordihn/BOs-Mods-Optimizer/
 OPTIMIZER_RENAME_SOURCE = "https://github.com/MarkusBordihn/BOs-Mods-Optimizer/blob/7b48e10882045b6e91fee558762e1b159d8ef228/Common/src/main/java/de/markusbordihn/modsoptimizer/utils/ClientSideModsUtils.java"
 OPTIMIZER_CLASSIFIER_SOURCE = "https://github.com/MarkusBordihn/BOs-Mods-Optimizer/blob/7b48e10882045b6e91fee558762e1b159d8ef228/Common/src/main/java/de/markusbordihn/modsoptimizer/data/ModFileParser.java"
 OPTIMIZER_OBSERVED_RUN = "https://github.com/WeepingAngeIs/zUnyielding-Dex/actions/runs/46529927324"
+OPTIMIZER_ALIAS_OBSERVED_RUN = "https://github.com/WeepingAngeIs/zUnyielding-Dex/actions/runs/46533660319"
+OPTIMIZER_ALIAS_PIN = (1018276, 6386138, "5f632bf837b9b3c28eeaa4182fef6b24634a492e793ca98e7ba1ec0ffbb11083")
 OPTIMIZER_CONFIG = "config/mods_optimizer/config.toml"
 OPTIMIZER_CONFIG_SHA256 = "eeca329bb0b4433653e2aaa56036a6a88da1039f6c8dce888ece7eb9b0876aa1"
 OPTIMIZER_DATABASE = "config/mods_optimizer/mods-database.json"
@@ -742,9 +744,9 @@ def configure_optimizer(archive: zipfile.ZipFile, report: dict, budget: Budget) 
                           "original_sha256": OPTIMIZER_CONFIG_SHA256, "effective_sha256": effective_sha,
                           "changed_setting": "Database.allowRemoteDatabase", "original_value": "true",
                           "effective_value": "false", "value_type": "quoted TOML string"},
-        "matched_client_ids": [], "reviewed_metadata_candidates": [],
+        "matched_client_ids": [], "reviewed_metadata_candidates": [], "reviewed_alias_candidates": [],
         "primary_evidence_urls": [PACK_PAGE, OPTIMIZER_PAGE, OPTIMIZER_SERVICE_SOURCE, OPTIMIZER_RENAME_SOURCE],
-        "scope": "Archived database matches and separately reviewed exact metadata cases retain distinct classification sources. Classification is a rename candidate, never an automatic missing-mod exemption. Server absence requires an observed regular no-follow .jar.client file with the pinned SHA and the original .jar absent. Every client identity remains required",
+        "scope": "Archived database matches, one exact same-artifact provider-ID alias, and separately reviewed exact metadata cases retain distinct classification sources. Classification is a rename candidate, never an automatic missing-mod exemption. Server absence requires an observed regular no-follow .jar.client file with the pinned SHA and the original .jar absent. Every client identity remains required",
     }
     report["generated_settings"].append(
         "Mods Optimizer remote database updates disabled on both sides; archived database/override preserved and their hashes recorded")
@@ -797,17 +799,72 @@ def inspect_optimizer_classification(entry: dict, mod_id: str, rule: tuple, budg
 def optimizer_candidate_record(entry: dict, mod_id: str, classification_source: str) -> dict:
     candidate = "server" in entry["runtime_sides"]
     renamed = SERVER_MODS / f"cf-{entry['project_id']}-{entry['file_id']}.jar.client"
-    source = "Exact top-level ID is in the archived pack database's client list" if classification_source == "archived_pack_database" else "Exact pinned metadata is interpreted as CLIENT by the pinned provider; separate reviewed metadata evidence records the field and observed prior behavior"
+    sources = {
+        "archived_pack_database": "Exact top-level ID is in the archived pack database's client list",
+        "pinned_mod_metadata": "Exact pinned metadata is interpreted as CLIENT by the pinned provider; separate reviewed metadata evidence records the field and observed prior behavior",
+        "archived_pack_database_alias": "The sole reviewed provider ID betterbiomeblend is in the archived client database; the same pinned top-level JAR declares NeoForge ID betterbiomereblend",
+    }
+    if classification_source not in sources:
+        raise PreparationError("Unreviewed Mods Optimizer classification source")
+    evidence = [PACK_PAGE, OPTIMIZER_PAGE, OPTIMIZER_RENAME_SOURCE]
+    if classification_source == "pinned_mod_metadata":
+        evidence += [OPTIMIZER_CLASSIFIER_SOURCE, OPTIMIZER_OBSERVED_RUN]
+    elif classification_source == "archived_pack_database_alias":
+        evidence += [OPTIMIZER_CLASSIFIER_SOURCE, OPTIMIZER_ALIAS_OBSERVED_RUN]
     return {
         "classification": "client", "classification_source": classification_source, "matched_ids": [mod_id],
         "database_sha256": OPTIMIZER_DATABASE_SHA256, "override_sha256": OPTIMIZER_OVERRIDE_SHA256,
         "server_disable_candidate": candidate,
         "expected_server_renamed_path": str(renamed.relative_to(ROOT)),
         "expected_sha256": entry["sha256"],
-        "primary_evidence_urls": [PACK_PAGE, OPTIMIZER_PAGE, OPTIMIZER_RENAME_SOURCE]
-            + ([OPTIMIZER_CLASSIFIER_SOURCE, OPTIMIZER_OBSERVED_RUN] if classification_source == "pinned_mod_metadata" else []),
-        "reason": source + "; actual provider rename and matching bytes are required before accepting absence on the server" if candidate
+        "primary_evidence_urls": evidence,
+        "reason": sources[classification_source] + "; actual provider rename and matching bytes are required before accepting absence on the server" if candidate
                   else "Archived client classification agrees with an already-reviewed static server exclusion; no additional omission",
+    }
+
+
+def inspect_optimizer_alias(entry: dict, client_ids: set[str], budget: Budget) -> dict:
+    """Validate the one reviewed top-level alias; never infer aliases generically."""
+    project, file_id, expected_sha = OPTIMIZER_ALIAS_PIN
+    mod_id, provider_id = "betterbiomereblend", "betterbiomeblend"
+    if (entry["project_id"], entry["file_id"], entry["sha256"]) != OPTIMIZER_ALIAS_PIN:
+        raise PreparationError("The database alias candidate differs from its reviewed project/file/hash")
+    if provider_id not in client_ids or mod_id in client_ids:
+        raise PreparationError("The reviewed provider alias no longer matches the archived client database")
+    if entry.get("mods") != [{"id": mod_id, "version": "1.5.2", "declared_version": "1.5.2"}]:
+        raise PreparationError("The reviewed alias has different top-level NeoForge metadata")
+    budget.remaining()
+    path = MODS / f"cf-{project}-{file_id}.jar"
+    if (path.is_symlink() or not path.is_file() or path.stat().st_size != entry["bytes"]
+            or path.stat().st_size != 275755):
+        raise PreparationError("The database alias candidate is not the bounded staged client artifact")
+    if hashlib.sha256(path.read_bytes()).hexdigest() != expected_sha:
+        raise PreparationError("The staged database alias artifact does not match its reviewed checksum")
+    runtime_path, provider_path = "META-INF/neoforge.mods.toml", "fabric.mod.json"
+    with zipfile.ZipFile(path) as archive:
+        runtime = tomllib.loads(small_member(archive, runtime_path, MIB).decode("utf-8"))
+        provider = json.loads(small_member(archive, provider_path, MIB))
+        manifest = small_member(archive, "META-INF/MANIFEST.MF", MIB).decode("utf-8")
+        mods = runtime.get("mods", [])
+        if (len(mods) != 1 or mods[0].get("modId") != mod_id or mods[0].get("version") != "1.5.2"
+                or provider.get("id") != provider_id or provider.get("version") != "1.5.2"
+                or provider.get("environment") != "*"):
+            raise PreparationError("Same-artifact provider and NeoForge alias declarations differ from the reviewed evidence")
+        # With the fixed cf-P-F.jar filename, these exact manifest attributes and
+        # absence of legacy Forge TOML select FABRIC in the pinned provider.
+        if ("META-INF/mods.toml" in archive.namelist()
+                or "Fabric-Gradle-Version: 8.11" not in manifest.splitlines()
+                or "Fabric-Loader-Version: 0.16.9" not in manifest.splitlines()):
+            raise PreparationError("The reviewed alias no longer selects the pinned provider's Fabric parser")
+    budget.remaining()
+    return {
+        "id": mod_id, "provider_id": provider_id, "project_id": project, "file_id": file_id,
+        "sha256": expected_sha, "runtime_metadata_path": runtime_path,
+        "provider_metadata_path": provider_path, "database_id": provider_id,
+        "database_classification": "client", "source_url": entry["download_url"],
+        "provider_source_url": OPTIMIZER_CLASSIFIER_SOURCE,
+        "observed_run_url": OPTIMIZER_ALIAS_OBSERVED_RUN,
+        "rationale": "One original top-level JAR declares NeoForge betterbiomereblend and Fabric betterbiomeblend. The pinned provider selects its Fabric metadata (environment '*', initially BOTH), then the frozen archived database changes that exact provider ID to CLIENT, as observed in Run12. This is not a nested mod or a general alias exemption; actual renamed bytes and original absence remain required",
     }
 
 
@@ -836,16 +893,24 @@ def record_optimizer_candidates(report: dict, client_ids: set[str], budget: Budg
             raise PreparationError("Metadata classification is missing, duplicated, or incorrectly attributed to the archived database")
         metadata_candidates.append(inspect_optimizer_classification(entry, mod_id, rule, budget))
         entry["pack_optimizer"] = optimizer_candidate_record(entry, mod_id, "pinned_mod_metadata")
+    alias_entry = by_project.get(OPTIMIZER_ALIAS_PIN[0])
+    if not alias_entry or "pack_optimizer" in alias_entry:
+        raise PreparationError("The reviewed database alias candidate is missing or duplicated")
+    alias = inspect_optimizer_alias(alias_entry, client_ids, budget)
+    alias_entry["pack_optimizer"] = optimizer_candidate_record(
+        alias_entry, alias["id"], "archived_pack_database_alias")
     policy = report["mods_optimizer_policy"]
     policy["matched_client_ids"] = sorted({mod_id for _, mod_id in matches})
     policy["matched_artifact_count"] = len(matches)
     policy["reviewed_metadata_candidates"] = sorted(metadata_candidates, key=lambda row: row["project_id"])
     policy["reviewed_metadata_candidate_count"] = len(metadata_candidates)
+    policy["reviewed_alias_candidates"] = [alias]
     policy["database_server_rename_candidate_count"] = sum(
         bool(entry["pack_optimizer"]["server_disable_candidate"]) for entry, _ in matches)
     policy["metadata_server_rename_candidate_count"] = sum(
         bool(entry.get("pack_optimizer", {}).get("server_disable_candidate"))
         for entry in resolved if entry.get("pack_optimizer", {}).get("classification_source") == "pinned_mod_metadata")
+    policy["alias_server_rename_candidate_count"] = int(alias_entry["pack_optimizer"]["server_disable_candidate"])
     policy["server_rename_candidate_count"] = sum(
         bool(entry.get("pack_optimizer", {}).get("server_disable_candidate")) for entry in resolved)
     policy["placement_changed_by_preparer"] = False
