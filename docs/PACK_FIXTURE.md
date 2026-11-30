@@ -79,7 +79,15 @@ pinned Sodium nested JAR and Sodium Extra's declared version range includes that
 pin; the server failure does not by itself prove a renderer-version mismatch or
 that the class was stripped by a side filter.
 
-The preparer now places these exact reviewed renderer/input artifacts on the
+Run10 then reached actual pack-provider classification: Mods Optimizer disabled
+MouseTweaks on the dedicated server, but the retained MouseTweaks x Accessories Fix
+declared a mandatory MouseTweaks dependency on both sides. NeoForge stopped during
+preload with that missing dependency. The addon only changes client inventory GUI
+input, so its original bytes belong on the client with MouseTweaks. The same run
+logged Drippy Early Loading Module as an unknown mod type on the server; that
+artifact provides client early-window services, rather than an ordinary game mod.
+
+The preparer now places these exact reviewed renderer/input/GUI artifacts on the
 **client only**, while retaining their original bytes and versions there:
 
 | Artifact | Exact project/file | Version | Primary placement evidence |
@@ -90,6 +98,8 @@ The preparer now places these exact reviewed renderer/input artifacts on the
 | Iris Shaders | 455508/8242804 | 1.8.14-beta.1+mc1.21.1 | [Official file page](https://www.curseforge.com/minecraft/mc-mods/irisshaders/files/8242804): Environment Client; shader renderer retained on the client with shaders disabled. |
 | Reese's Sodium Options | 511319/8891797 | 2.2.4+mc1.21.1 | [Official file page](https://www.curseforge.com/minecraft/mc-mods/reeses-sodium-options/files/8891797): Environment Client; Sodium's client options menu. |
 | Sodium Shadowy Path Blocks | 556408/8146231 | 4.1.0 | [Author source/description](https://github.com/Rynnavinx/sodium-shadowy-path-blocks) describes Sodium smooth lighting. The exact [published artifact](https://www.curseforge.com/minecraft/mc-mods/sodium-shadowy-path-blocks/files/8146231), SHA-matched to Run9, has only client lists in both `sspb.mixins.json` and `sspb.neoforge.mixins.json`. |
+| MouseTweaks x Accessories Fix | 1462896/8291252 | 1.4.0 | [Author source](https://github.com/Stalemated/mousetweaks-x-accessories-fix) describes its Accessories GUI wheel-input fix. The exact [published artifact](https://www.curseforge.com/minecraft/mc-mods/mousetweaks-x-accessories-fix/files/8291252), SHA-matched to Run10, contains only two client GUI mixins and declares Fabric environment `client`; its NeoForge MouseTweaks dependency is nevertheless mandatory on both sides. |
+| Drippy Early Loading Module | 1390924/8552908 | 3.1.5 | [Official file page](https://www.curseforge.com/minecraft/mc-mods/drippy-early-loading-module/files/8552908): Environment Client. The exact pinned JAR provides `GraphicsBootstrapper` and `ImmediateWindowProvider` services for the client early window, without an ordinary top-level game-mod identity. |
 
 SSPB's aggregate CurseForge Environment field says Client & Server; that field is
 not used as the basis for its placement. Its exact rendering-only mixins and the
@@ -98,12 +108,16 @@ the client. This placement does not claim SSPB was the fatal exception in Run9.
 
 Every rule checks both the pinned file ID and the reviewed SHA-256, and records its
 primary source URLs, reasoning and `runtime_sides` in the per-artifact provenance.
-The six remain `resolved`, not `explicitly_omitted`, because they are present in the
+The eight remain `resolved`, not `explicitly_omitted`, because they are present in the
 client fixture. All other resolved mods are staged in both isolated game `mods` folders;
 `runtime_sides` describes placement, not proof of their dedicated-server support.
 The separate missing Pride access-transformer log message and ordinary reference
 map warnings do not cause further exclusions. Further runtime errors must still
 be reported rather than automatically changing the retained mod set.
+The Run10 dependency error names only the MouseTweaks GUI addon. Shoulder Surfing
+Camera Fixes remains retained: its Shoulder Surfing dependency is declared for the
+client side, and no corresponding missing-dependency error was reported. No JAR,
+dependency declaration or gameplay content is patched to force a launch.
 
 ## Archived Mods Optimizer policy
 
@@ -148,19 +162,19 @@ server renames, not permission to remove any mod automatically:
 | `clienttweaks` | 251407/8696976 | Preserve both staged sides; observe provider rename. |
 | `toastcontrol` | 271740/6751464 | Preserve both staged sides; observe provider rename. |
 | `fancymenu` | 367706/8752297 | Preserve both staged sides; observe provider rename. |
-| `sodium` | 394468/8756580 | Already covered by the six static server exclusions. |
+| `sodium` | 394468/8756580 | Already covered by the static server exclusions. |
 | `betterf3` | 401648/5873258 | Preserve both staged sides; observe provider rename. |
 | `cullleaves` | 423254/7324167 | Preserve both staged sides; observe provider rename. |
 | `notenoughanimations` | 433760/8274908 | Preserve both staged sides; observe provider rename. |
 | `entityculling` | 448233/9100286 | Preserve both staged sides; observe provider rename. |
-| `iris` | 455508/8242804 | Already covered by the six static server exclusions. |
+| `iris` | 455508/8242804 | Already covered by the static server exclusions. |
 | `fallingleaves` | 463155/9225531 | Preserve both staged sides; observe provider rename. |
 | `durabilitytooltip` | 511040/8830219 | Preserve both staged sides; observe provider rename. |
 | `drippyloadingscreen` | 511770/8552907 | Preserve both staged sides; observe provider rename. |
 | `highlighter` | 521590/5591015 | Preserve both staged sides; observe provider rename. |
 | `legendarytooltips` | 532127/6400660 | Preserve both staged sides; observe provider rename. |
 | `betterfpsdist` | 551520/8319712 | Preserve both staged sides; observe provider rename. |
-| `sspb` | 556408/8146231 | Already covered by the six static server exclusions. |
+| `sspb` | 556408/8146231 | Already covered by the static server exclusions. |
 | `justzoom` | 561885/6290230 | Preserve both staged sides; observe provider rename. |
 | `entity_texture_features` | 568563/8908931 | Preserve both staged sides; observe provider rename. |
 | `invmove` | 581854/7418949 | Preserve both staged sides; observe provider rename. |
@@ -171,19 +185,77 @@ server renames, not permission to remove any mod automatically:
 | `zume` | 927564/7983502 | Preserve both staged sides; observe provider rename. |
 | `particle_core` | 985426/7581040 | Preserve both staged sides; observe provider rename. |
 
-The preparer therefore still stages **360 client artifacts and 354 server artifacts**;
-it does not statically exclude the 26 additional candidates. Global
+The preparer stages **360 client artifacts and 352 server artifacts**;
+it does not statically exclude these 26 additional database candidates. Global
 `mods_optimizer_policy` records the pinned provider, database/override hashes,
 effective config and matched IDs. Each candidate's `pack_optimizer` record identifies
 its exact expected `run-fullpack-server/mods/cf-PROJECT-FILE.jar.client` path and
 SHA-256. Existing `runtime_sides` and `runtime_mod_sets` counts continue to describe
-staging, not a claim about every mod's eventual activation.
+staging, not a claim about every mod's eventual activation. These records have
+`classification_source: archived_pack_database`.
+
+### Separately reviewed metadata classifications
+
+[Run10](https://github.com/WeepingAngeIs/zUnyielding-Dex/actions/runs/46529927324)
+also logged 18 additional top-level mod identities as disabled by the provider.
+They are **not in the archived database's client list**. Each exact published JAR
+was inspected and its whole-file SHA-256 matched to Run10 provenance. The
+[pinned provider's metadata parser](https://github.com/MarkusBordihn/BOs-Mods-Optimizer/blob/1.21.1/Common/src/main/java/de/markusbordihn/modsoptimizer/data/ModFileParser.java)
+interprets the following metadata as a client classification:
+
+| Identity | Exact project/file | Inspected provider classification field |
+| --- | --- | --- |
+| `bridgingmod` | 533942/6269728 | NeoForge TOML; first dependency `neoforge`, `side = CLIENT`. |
+| `entity_model_features` | 844662/8909425 | NeoForge TOML; first dependency `neoforge`, `side = CLIENT`. |
+| `chatanimation` | 892086/8902951 | NeoForge TOML; first dependency `minecraft`, `side = CLIENT`. |
+| `figura` | 901503/8283217 | NeoForge TOML; first dependency `neoforge`, `side = CLIENT`. |
+| `chloride` | 931925/8462029 | NeoForge TOML; first dependency `neoforge`, `side = CLIENT`. |
+| `emi_enchanting` | 936713/5733125 | NeoForge TOML; first dependency `neoforge`, `side = CLIENT`. |
+| `badoptimizations` | 949555/7338300 | `fabric.mod.json`, `environment = client`; Run10 selected the provider's Fabric parser. |
+| `reactivemusic` | 960382/8530938 | NeoForge TOML; first dependency `neoforge`, `side = CLIENT`. |
+| `more_cobblemon_tweaks` | 1082538/9262012 | NeoForge TOML; first dependency `neoforge`, `side = CLIENT`. |
+| `threatengl` | 1288635/7179995 | Provider-preferred `META-INF/mods.toml`; first dependency `neoforge`, `side = CLIENT`. |
+| `remi` | 1411826/9154904 | NeoForge TOML; first dependency `neoforge`, `side = CLIENT`. |
+| `cobblemon_emi_compat` | 1464340/7722799 | NeoForge TOML; first dependency `neoforge`, `side = CLIENT`. |
+| `entity_player_compat` | 1497436/9034368 | NeoForge TOML; first dependency `neoforge`, `side = CLIENT`. |
+| `controlflex` | 1590666/8931627 | NeoForge TOML; first dependency `neoforge`, `side = CLIENT`. |
+| `emf_compat_core` | 1605113/8793794 | NeoForge TOML; first dependency `minecraft`, `side = CLIENT`. |
+| `emf_compat_immersive_melodies` | 1605177/8540667 | NeoForge TOML; first dependency `minecraft`, `side = CLIENT`. |
+| `emf_compat_not_enough_animations` | 1605181/8540272 | NeoForge TOML; first dependency `minecraft`, `side = CLIENT`. |
+| `chatfaces` | 1799854/9585462 | NeoForge TOML; first dependency `neoforge`, `side = CLIENT`. |
+
+Here “NeoForge TOML” means `META-INF/neoforge.mods.toml`; its exact field is
+`dependencies.MOD_ID[0].side`. The preparer checks both that value and the first
+dependency ID against the reviewed pin. BadOptimizations also has NeoForge
+metadata, but the provenance uses its actual provider-selected Fabric field.
+ThreatenGL's legacy TOML is selected before its additional NeoForge TOML. This
+distinguishes the provider's classification from NeoForge's game-mod identity.
+
+These are observations about the pinned provider and its metadata interpretation,
+not a claim that a dependency's side universally proves physical client-only
+behavior. No `clientSideOnly` flag was present in these inspected declarations.
+The preparer leaves all 18 artifacts on both staged sides and records
+`classification_source: pinned_mod_metadata`. Global
+`reviewed_metadata_candidates` supplies the exact ID, project/file/hash,
+metadata path, field, value, source URL and prior observed run for each case.
+Preparation rechecks those metadata fields from the staged original JARs without
+executing them.
+
+The archived database list stays at **29 matched IDs**, including three already
+statically excluded from the server. There are **26 database-derived** and
+**18 metadata-derived** possible server renames, for **44 top-level candidates**.
+Run10's 45 disable log entries also include nested `betterbiomeblend`; that nested
+library is recorded as a bundled observation and does not create another
+top-level missing-ID exemption. Candidate counts do not establish actual removals.
+ReactiveMusic's pinned archive is 294,837,148 bytes, so runtime whole-file checksum
+inspection streams within the existing 512 MiB artifact bound rather than loading
+the archive into memory or incorrectly applying a 256 MiB cutoff.
 
 The runtime gate may accept an absent server ID only when its reviewed candidate
 record is backed by an actual regular file at that exact renamed path, inspected
 without following links, with the pinned whole-JAR checksum and the original `.jar`
 absent. The effective server-disabled count and IDs must be reported separately
-from the 354 staged server artifacts. A classification alone grants no exception;
+from the 352 staged server artifacts. A classification alone grants no exception;
 unrecognized absences, changed bytes, missing policy files or unproven renames fail
 verification. Loaded IDs remain version-checked, and every expected client ID stays
 required. This policy does not establish that the upcoming runtime will pass.
@@ -197,7 +269,7 @@ stopped during preparation, before any pack runtime or new screenshot.
 
 - Complete resolved client mod set: `run-fullpack-client/mods/*.jar`.
 - Dedicated-server mod set: `run-fullpack-server/mods/*.jar`, excluding only the
-  six exact artifacts listed above. Retained server JARs are hard links to the same
+  eight exact artifacts listed above. Retained server JARs are hard links to the same
   client artifact bytes, avoiding a second large disk copy; no JAR is rewritten.
 - Isolated game directories: `run-fullpack-server` and `run-fullpack-client`.
 - Intermediate public downloads: `build/fullpack-downloads`.

@@ -27,7 +27,9 @@ import net.neoforged.fml.ModList;
  */
 final class FullpackProvenance {
     private static final int MAX_BYTES = 8 * 1024 * 1024;
-    private static final long MAX_INSPECTED_FILE_BYTES = 256L * 1024 * 1024;
+    // Match the preparer's per-artifact cap; the pinned ReactiveMusic JAR alone
+    // is 294,837,148 bytes. Hashing remains streamed through a small buffer.
+    private static final long MAX_INSPECTED_FILE_BYTES = 512L * 1024 * 1024;
     private static final List<String> CONTENT_IDS = List.of(
         "biomesoplenty", "mega_showdown", "globalpacks", "uwudimension");
     private static final List<String> RENDERER_IDS = List.of(
@@ -258,6 +260,7 @@ final class FullpackProvenance {
         result.put("override", actualOverride);
         result.put("configuration", actualConfiguration);
         result.put("reviewed_client_ids", strings(array(policy, "matched_client_ids", 512)));
+        result.put("reviewed_metadata_candidates", metadataEvidenceRows(policy));
         result.put("scope", "Inspected files only, with no configuration contents emitted. Classification alone never excuses an absent mod; the exact renamed artifact must also be observed on the server.");
         report.put("fullpack_pack_optimizer_policy", result);
         check(checks, "fullpack-pack-optimizer-policy-pinned", verified,
@@ -276,10 +279,34 @@ final class FullpackProvenance {
         String expectedPath = "run-fullpack-server/mods/" + basename + ".client";
         List<String> matched = strings(array(candidate, "matched_ids", 128));
         Set<String> reviewed = new LinkedHashSet<>(strings(array(policy, "matched_client_ids", 512)));
+        String classificationSource = text(candidate, "classification_source");
+        List<Map<String, Object>> classificationEvidence = new ArrayList<>();
+        boolean reviewedSource;
+        if (classificationSource.equals("archived_pack_database")) {
+            reviewedSource = reviewed.containsAll(matched);
+        } else if (classificationSource.equals("pinned_mod_metadata")) {
+            reviewedSource = true;
+            for (String id : matched) {
+                List<JsonObject> matches = new ArrayList<>();
+                for (JsonElement element : array(policy, "reviewed_metadata_candidates", 128)) {
+                    JsonObject row = element.getAsJsonObject();
+                    if (text(row, "id").equals(id) && row.get("project_id").getAsInt() == project
+                        && row.get("file_id").getAsInt() == file
+                        && text(row, "sha256").equals(text(entry, "sha256"))) matches.add(row);
+                }
+                if (matches.size() != 1 || !reviewedMetadataField(matches.getFirst(), id)) {
+                    reviewedSource = false;
+                } else {
+                    classificationEvidence.add(metadataEvidence(matches.getFirst()));
+                }
+            }
+        } else {
+            reviewedSource = false;
+        }
         Set<String> declared = new LinkedHashSet<>();
         for (JsonElement element : optionalArray(entry, "mods", 128)) declared.add(text(element.getAsJsonObject(), "id"));
         boolean reviewedCandidate = text(candidate, "classification").equals("client")
-            && !matched.isEmpty() && reviewed.containsAll(matched) && declared.containsAll(matched)
+            && !matched.isEmpty() && reviewedSource && declared.containsAll(matched)
             && text(candidate, "database_sha256").equals(text(object(policy, "source_database"), "sha256"))
             && text(candidate, "override_sha256").equals(text(object(policy, "source_override"), "sha256"))
             && text(candidate, "expected_server_renamed_path").equals(expectedPath)
@@ -291,8 +318,36 @@ final class FullpackProvenance {
         boolean verified = policyVerified && originalAbsent && renamed.matches(text(entry, "sha256"));
         observations.add(Map.of("artifact", coordinate, "matched_reviewed_client_ids", matched,
             "expected_sha256", text(entry, "sha256"), "original_jar_absent", originalAbsent,
-            "renamed_file", renamed, "verified_disable_evidence", verified));
+            "renamed_file", renamed, "verified_disable_evidence", verified,
+            "classification_source", classificationSource, "classification_evidence", classificationEvidence));
         return verified;
+    }
+
+    private static boolean reviewedMetadataField(JsonObject row, String id) {
+        String path = text(row, "metadata_path"), field = text(row, "field"), value = text(row, "value");
+        // These reproduce the reviewed pack provider's interpretation only. A
+        // dependency-side field does not establish universal physical-side support.
+        return path.equals("fabric.mod.json") && field.equals("environment") && value.equals("client")
+            || (path.equals("META-INF/mods.toml") || path.equals("META-INF/neoforge.mods.toml"))
+                && field.equals("dependencies." + id + "[0].side") && value.equals("CLIENT")
+                && Set.of("minecraft", "forge", "neoforge").contains(text(row, "platform_dependency"));
+    }
+
+    private static List<Map<String, Object>> metadataEvidenceRows(JsonObject policy) {
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (JsonElement element : array(policy, "reviewed_metadata_candidates", 128)) {
+            result.add(metadataEvidence(element.getAsJsonObject()));
+        }
+        return result;
+    }
+
+    private static Map<String, Object> metadataEvidence(JsonObject row) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("project_id", row.get("project_id").getAsInt());
+        result.put("file_id", row.get("file_id").getAsInt());
+        for (String key : List.of("id", "sha256", "metadata_path", "field", "value", "platform_dependency",
+            "source_url", "provider_source_url", "observed_run_url", "rationale")) result.put(key, text(row, key));
+        return result;
     }
 
     private record FileEvidence(String path, boolean exists, boolean regular_no_follow,

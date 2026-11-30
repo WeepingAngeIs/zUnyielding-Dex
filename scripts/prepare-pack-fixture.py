@@ -81,7 +81,7 @@ PROVIDED = {
     },
 }
 
-# Exact client renderer/input artifacts retained on the client but not supplied
+# Exact client renderer/input/GUI artifacts retained on the client but not supplied
 # to the dedicated server. This is an explicit placement list, never a heuristic
 # based on a dependency's side=CLIENT flag or a mod's name.
 CLIENT_ONLY = {
@@ -130,6 +130,26 @@ CLIENT_ONLY = {
         ],
         "primary_evidence_detail": "Exact SHA-matched JAR: sspb.mixins.json and sspb.neoforge.mixins.json contain only client lists; author describes Sodium smooth-lighting behavior. The aggregate CurseForge Environment label is Client & Server, so that label alone is not the placement basis",
     },
+    1462896: {
+        "name": "MouseTweaks x Accessories Fix", "expected_file_id": 8291252,
+        "expected_sha256": "070f96386db7356dd202511fdbc94ab80771f8b7d221ea8a22fa2cd470314bcb",
+        "reason": "Client inventory-GUI wheel-input compatibility addon; Run10 server preload failed because its mandatory BOTH-side MouseTweaks dependency was disabled by the pack's client-mod provider",
+        "primary_evidence_urls": [
+            "https://www.curseforge.com/minecraft/mc-mods/mousetweaks-x-accessories-fix/files/8291252",
+            "https://github.com/Stalemated/mousetweaks-x-accessories-fix",
+        ],
+        "primary_evidence_detail": "Exact SHA-matched JAR 1.4.0: its only two mixins are client Accessories GUI classes and fabric.mod.json declares environment=client. NeoForge metadata nevertheless declares MouseTweaks mandatory with side=BOTH. Placement follows the inspected client-only GUI behavior, without editing dependency metadata or the JAR",
+    },
+    1390924: {
+        "name": "Drippy Early Loading Module", "expected_file_id": 8552908,
+        "expected_sha256": "7ea6fd30ccb87a6532c66af5472e7d8dccd1d66da944081fda8050701e232870",
+        "reason": "Client early-loading-window module has no dedicated-server role; Run10 server preparation logged its service-only JAR as an unknown mod type",
+        "primary_evidence_urls": [
+            "https://www.curseforge.com/minecraft/mc-mods/drippy-early-loading-module/files/8552908",
+            "https://github.com/Keksuccino/Drippy-Loading-Screen",
+        ],
+        "primary_evidence_detail": "Official project Environment is Client. Exact SHA-matched JAR 3.1.5 declares only GraphicsBootstrapper and ImmediateWindowProvider earlywindow services, with no ordinary top-level mod ID. Retain those original client services without fabricating a server mod identity",
+    },
 }
 
 # The source pack's own startup provider may rename known client mods to
@@ -140,8 +160,10 @@ OPTIMIZER_PROJECT = 947247
 OPTIMIZER_FILE = 7330072
 OPTIMIZER_SHA256 = "fad15e65b22623527da3053936e5a69a9aca010f00b436a1597d17b3d6bfcbef"
 OPTIMIZER_PAGE = "https://www.curseforge.com/minecraft/mc-mods/mods-optimizer/files/7330072"
-OPTIMIZER_SERVICE_SOURCE = "https://github.com/MarkusBordihn/BOs-Mods-Optimizer/blob/1.21.1/NeoForge/src/main/java/de/markusbordihn/modsoptimizer/services/ModLocatorService.java"
-OPTIMIZER_RENAME_SOURCE = "https://github.com/MarkusBordihn/BOs-Mods-Optimizer/blob/1.21.1/Common/src/main/java/de/markusbordihn/modsoptimizer/utils/ClientSideModsUtils.java"
+OPTIMIZER_SERVICE_SOURCE = "https://github.com/MarkusBordihn/BOs-Mods-Optimizer/blob/7b48e10882045b6e91fee558762e1b159d8ef228/NeoForge/src/main/java/de/markusbordihn/modsoptimizer/services/ModLocatorService.java"
+OPTIMIZER_RENAME_SOURCE = "https://github.com/MarkusBordihn/BOs-Mods-Optimizer/blob/7b48e10882045b6e91fee558762e1b159d8ef228/Common/src/main/java/de/markusbordihn/modsoptimizer/utils/ClientSideModsUtils.java"
+OPTIMIZER_CLASSIFIER_SOURCE = "https://github.com/MarkusBordihn/BOs-Mods-Optimizer/blob/7b48e10882045b6e91fee558762e1b159d8ef228/Common/src/main/java/de/markusbordihn/modsoptimizer/data/ModFileParser.java"
+OPTIMIZER_OBSERVED_RUN = "https://github.com/WeepingAngeIs/zUnyielding-Dex/actions/runs/46529927324"
 OPTIMIZER_CONFIG = "config/mods_optimizer/config.toml"
 OPTIMIZER_CONFIG_SHA256 = "eeca329bb0b4433653e2aaa56036a6a88da1039f6c8dce888ece7eb9b0876aa1"
 OPTIMIZER_DATABASE = "config/mods_optimizer/mods-database.json"
@@ -178,6 +200,31 @@ OPTIMIZER_CLIENT_CANDIDATES = {
     "euphoria_patcher": (915902, 8884680, "fe64a1fad6b6f39a95f22ea6ba9506b712e36b96c46b80f1cf38fe144900a4b2"),
     "zume": (927564, 7983502, "c33b99e8976dfeb0aeb1afcc2ad8e65c7310532ae5ccc38c75317d672dc95e6f"),
     "particle_core": (985426, 7581040, "38c05981d1dc8428c7ab1130b9ec7f05bca1b70f909aba9c454c9611702a8dda"),
+}
+# Separate from the archived database: exact metadata interpreted as CLIENT by
+# the pinned provider, with a matching disable log in Run10. Dependency-side
+# metadata is not a universal NeoForge physical-side guarantee. No new static
+# exclusion is granted; the runtime must still prove the exact file rename.
+# Tuple: project, file, SHA-256, provider-consumed metadata path, first platform ID.
+OPTIMIZER_METADATA_CANDIDATES = {
+    "bridgingmod": (533942, 6269728, "382f3688c1a6c93ae96c12e8c7b3f529aa1a2f7dd07c2aaabda5e0b28464715b", "META-INF/neoforge.mods.toml", "neoforge"),
+    "entity_model_features": (844662, 8909425, "21881f096eb73d44f90120c07bf4cc5187d52115841a720785ac02f6c478e562", "META-INF/neoforge.mods.toml", "neoforge"),
+    "chatanimation": (892086, 8902951, "fd9fd67b82930701d0a82221bdb8c91a5993bfb4e141c00b500c1fd6bca7af44", "META-INF/neoforge.mods.toml", "minecraft"),
+    "figura": (901503, 8283217, "f379147b52953e8013c27ee5b9d1552618b649f80a0cbe974ed0c6e8de89515c", "META-INF/neoforge.mods.toml", "neoforge"),
+    "chloride": (931925, 8462029, "d0b0a80a241078f917afb96e53821d7c70c38faebaca9adee0c86a9a8cb482c1", "META-INF/neoforge.mods.toml", "neoforge"),
+    "emi_enchanting": (936713, 5733125, "c22dd7b46acb67e83dcba71b50ced95fe0fb9f2f75b9c0e8ce66f338fda301ca", "META-INF/neoforge.mods.toml", "neoforge"),
+    "badoptimizations": (949555, 7338300, "22e2467892d3706f43d1cf2aa637785bb8601c20b0098a82ab956e6a8fc4d2ba", "fabric.mod.json", None),
+    "reactivemusic": (960382, 8530938, "e88b01295f932899ca2a3bb378e63f44a578e4e6d30732f0faf5395652b21d94", "META-INF/neoforge.mods.toml", "neoforge"),
+    "more_cobblemon_tweaks": (1082538, 9262012, "21354f8f9fa4d23229f69de6d0ef06adb31c80eba714a88dc75a87f3d87a6f85", "META-INF/neoforge.mods.toml", "neoforge"),
+    "threatengl": (1288635, 7179995, "e48f523f12557626d966fafb54748ae806930b1680b1cf30c61d9da496dc4064", "META-INF/mods.toml", "neoforge"),
+    "remi": (1411826, 9154904, "e91db65f6f9d95d6737f0007e1484fb9a29ab38c10852d0ff73d0f48321096e6", "META-INF/neoforge.mods.toml", "neoforge"),
+    "cobblemon_emi_compat": (1464340, 7722799, "31ffac02f23f582edc3924c2e5254d6bba63f0e7a15168bec484d711dd6b04db", "META-INF/neoforge.mods.toml", "neoforge"),
+    "entity_player_compat": (1497436, 9034368, "24d4e37f09d081367e3ea57cf9702fd8f83fab68675e4bde972599b9a81da09e", "META-INF/neoforge.mods.toml", "neoforge"),
+    "controlflex": (1590666, 8931627, "8c8be26ca828c1c3afb4364c7ae27c87157f41ff93d91504952408ed7b4d6500", "META-INF/neoforge.mods.toml", "neoforge"),
+    "emf_compat_core": (1605113, 8793794, "0bf16c45550896381f732e4c3348e8e1d8e9457c355d616536d6cf8982c66eb0", "META-INF/neoforge.mods.toml", "minecraft"),
+    "emf_compat_immersive_melodies": (1605177, 8540667, "d1f5019f5b61bdf05ffa7d49b30f1dace331502a9312517cb79f657c21ef988b", "META-INF/neoforge.mods.toml", "minecraft"),
+    "emf_compat_not_enough_animations": (1605181, 8540272, "6200e37888f313ce7e5c2857616fe2629eb222f01e4ff5c721d0806157153a6c", "META-INF/neoforge.mods.toml", "minecraft"),
+    "chatfaces": (1799854, 9585462, "25dda3c165e56e8e278e3451119eda7d2b1de7207815a79deb5134b79894c44c", "META-INF/neoforge.mods.toml", "neoforge"),
 }
 
 # Public 1.0.14 manifest assets. All other entries must actually contain mod/library
@@ -645,13 +692,73 @@ def configure_optimizer(archive: zipfile.ZipFile, report: dict, budget: Budget) 
                           "original_sha256": OPTIMIZER_CONFIG_SHA256, "effective_sha256": effective_sha,
                           "changed_setting": "Database.allowRemoteDatabase", "original_value": "true",
                           "effective_value": "false", "value_type": "quoted TOML string"},
-        "matched_client_ids": [],
+        "matched_client_ids": [], "reviewed_metadata_candidates": [],
         "primary_evidence_urls": [PACK_PAGE, OPTIMIZER_PAGE, OPTIMIZER_SERVICE_SOURCE, OPTIMIZER_RENAME_SOURCE],
-        "scope": "Archived pack database only; classification is a reviewed rename candidate, never an automatic missing-mod exemption. Server absence requires an observed regular no-follow .jar.client file with the pinned SHA and the original .jar absent. Every client identity remains required",
+        "scope": "Archived database matches and separately reviewed exact metadata cases retain distinct classification sources. Classification is a rename candidate, never an automatic missing-mod exemption. Server absence requires an observed regular no-follow .jar.client file with the pinned SHA and the original .jar absent. Every client identity remains required",
     }
     report["generated_settings"].append(
         "Mods Optimizer remote database updates disabled on both sides; archived database/override preserved and their hashes recorded")
     return client_ids
+
+
+def inspect_optimizer_classification(entry: dict, mod_id: str, rule: tuple, budget: Budget) -> dict:
+    """Recheck only the pinned provider-consumed metadata, without executing it."""
+    project, file_id, expected_sha, metadata_path, platform_id = rule
+    if (entry["project_id"], entry["file_id"], entry["sha256"]) != (project, file_id, expected_sha):
+        raise PreparationError("A metadata-classified rename candidate differs from its reviewed project/file/hash")
+    if not any(mod.get("id") == mod_id for mod in entry.get("mods", [])):
+        raise PreparationError("Metadata-classified artifact has no matching NeoForge top-level identity")
+    budget.remaining()
+    path = MODS / f"cf-{project}-{file_id}.jar"
+    if (path.is_symlink() or not path.is_file() or path.stat().st_size != entry["bytes"]
+            or path.stat().st_size > MAX_FILE):
+        raise PreparationError("Metadata-classified artifact is not the bounded staged client file")
+    with zipfile.ZipFile(path) as archive:
+        raw = small_member(archive, metadata_path, MIB)
+        if metadata_path == "fabric.mod.json":
+            metadata = json.loads(raw)
+            if metadata.get("id") != mod_id or metadata.get("environment") != "client":
+                raise PreparationError("Pinned Fabric classification metadata differs from the reviewed evidence")
+            field, value = "environment", "client"
+        elif metadata_path in {"META-INF/mods.toml", "META-INF/neoforge.mods.toml"}:
+            metadata = tomllib.loads(raw.decode("utf-8"))
+            mods = metadata.get("mods", [])
+            dependencies = metadata.get("dependencies", {}).get(mod_id, [])
+            if (not mods or mods[0].get("modId") != mod_id or not dependencies
+                    or dependencies[0].get("modId") != platform_id
+                    or dependencies[0].get("side") != "CLIENT"):
+                raise PreparationError("Pinned platform-dependency classification differs from the reviewed evidence")
+            field, value = f"dependencies.{mod_id}[0].side", "CLIENT"
+        else:
+            raise PreparationError("Unreviewed metadata classification path")
+    budget.remaining()
+    result = {
+        "id": mod_id, "project_id": project, "file_id": file_id, "sha256": expected_sha,
+        "metadata_path": metadata_path, "field": field, "value": value,
+        "source_url": entry["download_url"], "provider_source_url": OPTIMIZER_CLASSIFIER_SOURCE,
+        "observed_run_url": OPTIMIZER_OBSERVED_RUN,
+        "rationale": "The exact pinned provider interprets this inspected metadata as CLIENT, corroborated by its Run10 disable log. This is provider behavior, not a universal physical-side guarantee or an archived-database entry. A new actual rename and matching whole-file SHA are still required",
+    }
+    if platform_id:
+        result["platform_dependency"] = platform_id
+    return result
+
+
+def optimizer_candidate_record(entry: dict, mod_id: str, classification_source: str) -> dict:
+    candidate = "server" in entry["runtime_sides"]
+    renamed = SERVER_MODS / f"cf-{entry['project_id']}-{entry['file_id']}.jar.client"
+    source = "Exact top-level ID is in the archived pack database's client list" if classification_source == "archived_pack_database" else "Exact pinned metadata is interpreted as CLIENT by the pinned provider; separate reviewed metadata evidence records the field and observed prior behavior"
+    return {
+        "classification": "client", "classification_source": classification_source, "matched_ids": [mod_id],
+        "database_sha256": OPTIMIZER_DATABASE_SHA256, "override_sha256": OPTIMIZER_OVERRIDE_SHA256,
+        "server_disable_candidate": candidate,
+        "expected_server_renamed_path": str(renamed.relative_to(ROOT)),
+        "expected_sha256": entry["sha256"],
+        "primary_evidence_urls": [PACK_PAGE, OPTIMIZER_PAGE, OPTIMIZER_RENAME_SOURCE]
+            + ([OPTIMIZER_CLASSIFIER_SOURCE, OPTIMIZER_OBSERVED_RUN] if classification_source == "pinned_mod_metadata" else []),
+        "reason": source + "; actual provider rename and matching bytes are required before accepting absence on the server" if candidate
+                  else "Archived client classification agrees with an already-reviewed static server exclusion; no additional omission",
+    }
 
 
 def record_optimizer_candidates(report: dict, client_ids: set[str], budget: Budget):
@@ -670,23 +777,28 @@ def record_optimizer_candidates(report: dict, client_ids: set[str], budget: Budg
         expected = OPTIMIZER_CLIENT_CANDIDATES[mod_id]
         if (entry["project_id"], entry["file_id"], entry["sha256"]) != expected:
             raise PreparationError("A Mods Optimizer rename candidate differs from the reviewed project/file/hash")
-        candidate = "server" in entry["runtime_sides"]
-        renamed = SERVER_MODS / f"cf-{entry['project_id']}-{entry['file_id']}.jar.client"
-        entry["pack_optimizer"] = {
-            "classification": "client", "matched_ids": [mod_id],
-            "database_sha256": OPTIMIZER_DATABASE_SHA256, "override_sha256": OPTIMIZER_OVERRIDE_SHA256,
-            "server_disable_candidate": candidate,
-            "expected_server_renamed_path": str(renamed.relative_to(ROOT)),
-            "expected_sha256": entry["sha256"],
-            "primary_evidence_urls": [PACK_PAGE, OPTIMIZER_PAGE, OPTIMIZER_RENAME_SOURCE],
-            "reason": "Exact top-level ID is in the archived pack database's client list; actual provider rename and matching bytes are required before accepting its absence on the server" if candidate
-                      else "Archived client classification agrees with an already-reviewed static server exclusion; no additional omission",
-        }
-    report["mods_optimizer_policy"]["matched_client_ids"] = sorted({mod_id for _, mod_id in matches})
-    report["mods_optimizer_policy"]["matched_artifact_count"] = len(matches)
-    report["mods_optimizer_policy"]["server_rename_candidate_count"] = sum(
+        entry["pack_optimizer"] = optimizer_candidate_record(entry, mod_id, "archived_pack_database")
+    metadata_candidates = []
+    by_project = {entry["project_id"]: entry for entry in resolved}
+    for mod_id, rule in OPTIMIZER_METADATA_CANDIDATES.items():
+        entry = by_project.get(rule[0])
+        if not entry or mod_id in client_ids or "pack_optimizer" in entry:
+            raise PreparationError("Metadata classification is missing, duplicated, or incorrectly attributed to the archived database")
+        metadata_candidates.append(inspect_optimizer_classification(entry, mod_id, rule, budget))
+        entry["pack_optimizer"] = optimizer_candidate_record(entry, mod_id, "pinned_mod_metadata")
+    policy = report["mods_optimizer_policy"]
+    policy["matched_client_ids"] = sorted({mod_id for _, mod_id in matches})
+    policy["matched_artifact_count"] = len(matches)
+    policy["reviewed_metadata_candidates"] = sorted(metadata_candidates, key=lambda row: row["project_id"])
+    policy["reviewed_metadata_candidate_count"] = len(metadata_candidates)
+    policy["database_server_rename_candidate_count"] = sum(
+        bool(entry["pack_optimizer"]["server_disable_candidate"]) for entry, _ in matches)
+    policy["metadata_server_rename_candidate_count"] = sum(
+        bool(entry.get("pack_optimizer", {}).get("server_disable_candidate"))
+        for entry in resolved if entry.get("pack_optimizer", {}).get("classification_source") == "pinned_mod_metadata")
+    policy["server_rename_candidate_count"] = sum(
         bool(entry.get("pack_optimizer", {}).get("server_disable_candidate")) for entry in resolved)
-    report["mods_optimizer_policy"]["placement_changed_by_preparer"] = False
+    policy["placement_changed_by_preparer"] = False
 
 
 def extract_overrides(archive: zipfile.ZipFile, report: dict, budget: Budget) -> set[str]:
@@ -932,7 +1044,7 @@ def main() -> int:
                                   for entry in resolved_mods if entry["side_decision"].get("server_excluded")],
             "baseline_classpath_artifacts": sum(entry.get("status") == "provided_by_classpath"
                                                 for entry in report["manifest_entries"]),
-            "scope": "All resolved mods remain in the client mods folder; only exact reviewed client renderer/input artifacts are excluded from the dedicated-server mods folder. Provided Cobblemon/Kotlin for Forge remain on the development classpath",
+            "scope": "All resolved mods remain in the client mods folder; only exact reviewed client renderer/input/GUI/early-window artifacts are excluded from the dedicated-server mods folder. Provided Cobblemon/Kotlin for Forge remain on the development classpath",
         }
         save_report(report)
     print("UNYIELDING_DERIVED_PACK_PREPARATION " + report["preparation_status"], flush=True)
