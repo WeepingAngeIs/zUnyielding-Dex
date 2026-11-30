@@ -35,7 +35,7 @@ jobs:
       - name: Compile pack fixture and reproduce the already-tested JAR
         if: env.PACK_ONLY == 'true'
         run: |
-          ./gradlew --no-daemon clean jar smokeClasses
+          ./gradlew --no-daemon clean jar smokeClasses resolveSmokeRuntime
           python3 - <<'PY'
           import hashlib
           from pathlib import Path

@@ -65,6 +65,11 @@ silently worked around by dropping another mod.
 
 ## Staging and privacy
 
+Pack-only continuations explicitly resolve the smoke runtime configuration before
+inspecting provided dependencies. Run 46525299425 exposed that compilation alone
+does not fetch runtime-only Kotlin for Forge after Gradle cache cleanup. That run
+stopped during preparation, before any pack runtime or new screenshot.
+
 - Mod JARs: `build/fullpack-mods/*.jar`.
 - Isolated game directories: `run-fullpack-server` and `run-fullpack-client`.
 - Intermediate public downloads: `build/fullpack-downloads`.

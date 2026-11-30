@@ -79,3 +79,15 @@ tasks.withType(Jar).configureEach {
     preserveFileTimestamps = false
     reproducibleFileOrder = true
 }
+
+// Pack-only continuations skip completed runtime checks. Resolve runtimeOnly
+// artifacts explicitly before the provenance inspector; a warm Gradle cache is
+// not evidence that Kotlin for Forge will still be present after cache cleanup.
+tasks.register('resolveSmokeRuntime') {
+    group = 'verification'
+    description = 'Resolve fixture runtime dependencies without launching the game or tests.'
+    doLast {
+        def resolved = configurations.smokeRuntimeClasspath.resolve()
+        logger.lifecycle('Resolved {} fixture runtime artifacts for provenance inspection.', resolved.size())
+    }
+}
