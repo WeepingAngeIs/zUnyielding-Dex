@@ -51,6 +51,11 @@ reproduction of the user's current installation or supplied 1.0.15 archive:
   `"true"` to `"false"` in both disposable game directories. The archived database
   and override files remain byte-for-byte unchanged; this prevents an unrecorded
   remote classification update from changing the fixture between runs.
+- Fullpack client/server launches set `-Dproduction=true` to select mods' production
+  environment branches through FML's built-in `FMLEnvironment.production` property.
+  The launch infrastructure remains ModDevGradle, with `FMLLoader.isProduction()`
+  false. This is not a retail production JAR installation; the runtime evidence
+  records and checks both flags.
 
 Other required unresolved artifacts fail preparation. They are never silently
 omitted. Metadata declaring CLIENT dependencies is not treated as proof that a
@@ -87,6 +92,14 @@ input, so its original bytes belong on the client with MouseTweaks. The same run
 logged Drippy Early Loading Module as an unknown mod type on the server; that
 artifact provides client early-window services, rather than an ordinary game mod.
 
+Run11 passed the earlier preload dependency check and reached mod construction.
+Five more retained presentation/input mods then loaded client-only GUI or Minecraft
+classes on the dedicated server: Undertale Death Screen, Shoulder Surfing Camera
+Fixes, Smart Particles, Too Many Entities and Distraction Free Recipes. Their exact
+JARs were inspected and matched to Run11's SHA-256 values before adding the following
+server-placement rules. A sixth failure, ORB, is handled separately below because
+it has actual server behavior.
+
 The preparer now places these exact reviewed renderer/input/GUI artifacts on the
 **client only**, while retaining their original bytes and versions there:
 
@@ -100,6 +113,11 @@ The preparer now places these exact reviewed renderer/input/GUI artifacts on the
 | Sodium Shadowy Path Blocks | 556408/8146231 | 4.1.0 | [Author source/description](https://github.com/Rynnavinx/sodium-shadowy-path-blocks) describes Sodium smooth lighting. The exact [published artifact](https://www.curseforge.com/minecraft/mc-mods/sodium-shadowy-path-blocks/files/8146231), SHA-matched to Run9, has only client lists in both `sspb.mixins.json` and `sspb.neoforge.mixins.json`. |
 | MouseTweaks x Accessories Fix | 1462896/8291252 | 1.4.0 | [Author source](https://github.com/Stalemated/mousetweaks-x-accessories-fix) describes its Accessories GUI wheel-input fix. The exact [published artifact](https://www.curseforge.com/minecraft/mc-mods/mousetweaks-x-accessories-fix/files/8291252), SHA-matched to Run10, contains only two client GUI mixins and declares Fabric environment `client`; its NeoForge MouseTweaks dependency is nevertheless mandatory on both sides. |
 | Drippy Early Loading Module | 1390924/8552908 | 3.1.5 | [Official file page](https://www.curseforge.com/minecraft/mc-mods/drippy-early-loading-module/files/8552908): Environment Client. The exact pinned JAR provides `GraphicsBootstrapper` and `ImmediateWindowProvider` services for the client early window, without an ordinary top-level game-mod identity. |
+| Undertale Death Screen | 1161177/7111223 | 1.3.3 | [Author source](https://github.com/Raik176/undertale-death-screen) and [published artifact](https://www.curseforge.com/minecraft/mc-mods/undertale-death-screen/files/7111223) describe the death-screen animation. The exact JAR has only client `DeathScreenMixin` and `MinecraftMixin`; Run11 fails loading Cloth Config's client `AbstractConfigListEntry` during construction. |
+| Shoulder Surfing Camera Fixes & Additions | 1531224/8827465 | 2.1.1 | [Official file page](https://www.curseforge.com/minecraft/mc-mods/shoulder-surfing-reloaded-camera-fixes-additions/files/8827465): Environment Client. Run11 constructor/event registration loads client `Minecraft` on the server. The exact JAR has client camera/aiming mixins and one shared crossbow-yaw helper; the coverage distinction is explicit below. |
+| Smart Particles | 1420751/7470043 | 21.8.10 | [Official file page](https://www.curseforge.com/minecraft/mc-mods/smart-particles/files/7470043): Environment Client. The exact JAR's mixins are only client particle-manager/accessor targets; Run11 construction fails on client `Screen`. |
+| Too Many Entities | 1061284/6698283 | 1.2.0 | [Official file page](https://www.curseforge.com/minecraft/mc-mods/too-many-entities/files/6698283): Environment Client; its purpose is hiding rendered entities while retaining them in the world. The exact JAR has only client renderer/HUD/culling mixins; Run11 configuration registration fails on client `Screen`. |
+| Distraction Free Recipes | 1167848/7411492 | 1.2.2 | [Author source](https://github.com/txnimc/DistractionFreeRecipes) and [published artifact](https://www.curseforge.com/minecraft/mc-mods/distraction-free-recipes/files/7411492) describe recipe-viewer visibility while searching. The exact mixin targets are EMI/JEI/REI screens, overlays and input; two UI targets are in a common mixin array. Run11 client-config registration fails on `Screen`. |
 
 SSPB's aggregate CurseForge Environment field says Client & Server; that field is
 not used as the basis for its placement. Its exact rendering-only mixins and the
@@ -108,16 +126,47 @@ the client. This placement does not claim SSPB was the fatal exception in Run9.
 
 Every rule checks both the pinned file ID and the reviewed SHA-256, and records its
 primary source URLs, reasoning and `runtime_sides` in the per-artifact provenance.
-The eight remain `resolved`, not `explicitly_omitted`, because they are present in the
+The thirteen remain `resolved`, not `explicitly_omitted`, because they are present in the
 client fixture. All other resolved mods are staged in both isolated game `mods` folders;
 `runtime_sides` describes placement, not proof of their dedicated-server support.
 The separate missing Pride access-transformer log message and ordinary reference
 map warnings do not cause further exclusions. Further runtime errors must still
 be reported rather than automatically changing the retained mod set.
-The Run10 dependency error names only the MouseTweaks GUI addon. Shoulder Surfing
-Camera Fixes remains retained: its Shoulder Surfing dependency is declared for the
-client side, and no corresponding missing-dependency error was reported. No JAR,
-dependency declaration or gameplay content is patched to force a launch.
+The Run10 dependency error named only the MouseTweaks GUI addon, so Shoulder Surfing
+Camera Fixes was retained for Run11: its Shoulder Surfing dependency is correctly
+declared for the client side. Run11's direct client-class constructor failure then
+supplied additional evidence for its placement. Its shared
+`MixinCrossbowServerHeadYaw` targets `CrossbowItem.performShooting` and refers to
+player head yaw. The derived fixture does not verify dedicated-server execution of
+that helper; the original client camera/aiming addon remains intact. The other four
+new rules concern death-screen presentation, particles, rendered-entity visibility
+and recipe-viewer UI, rather than removing entities or recipe/gameplay content.
+No JAR or dependency declaration is patched to force a launch.
+
+**ORB remains on both sides.** Its exact `1385431/7236793` artifact has SHA-256
+`fe890b9024e306d799d4cd57b8c2d17461c6c85114c0ccf63b03acba3d9732d0`.
+The [official file page](https://www.curseforge.com/minecraft/mc-mods/optimized-recipe-book/files/7236793)
+identifies Client & Server support, and its inspected common mixins include
+`MinecraftServer`, `ServerPlayer`, `ServerRecipeBook`, `PlayerList`, recipe commands
+and advancement data. Its Run11 missing `DevEnvironment` failure does not justify
+a client-only classification or omission.
+
+The [exact ORB 0.3.0 source](https://github.com/Elenterius/ORB/blob/1f0ecc097e36338f2b8588e47019ab23cebcf919/src/main/java/com/github/elenterius/orb/neoforge/NeoForgeOrbMod.java)
+calls `Dev.init` only when `FMLEnvironment.production` is false, while its
+[release build](https://github.com/Elenterius/ORB/blob/1f0ecc097e36338f2b8588e47019ab23cebcf919/build.gradle)
+excludes the `com/github/elenterius/orb/dev` classes. The fixture retains the exact
+original ORB JAR and sets `-Dproduction=true` for the fullpack server and clients.
+[FML 4.0.44's published implementation](https://maven.neoforged.net/releases/net/neoforged/fancymodloader/loader/4.0.44/loader-4.0.44-sources.jar)
+defines `FMLEnvironment.production` as `FMLLoader.isProduction()` or the presence
+of the `production` system property. This selects the mod's production environment
+branch without rewriting its release JAR or supplying a fake development class.
+
+The actual launcher remains ModDevGradle: runtime evidence must record
+`FMLEnvironment.production = true` and `FMLLoader.isProduction() = false` together.
+Other mods can inspect the underlying loader flag independently, so this does not
+establish equivalence to a retail production installation. Baseline and coexistence
+launch settings are unchanged. There are no additional per-mod opt-out flags;
+actual fullpack server/client completion remains required before reporting a pass.
 
 ## Archived Mods Optimizer policy
 
@@ -185,7 +234,7 @@ server renames, not permission to remove any mod automatically:
 | `zume` | 927564/7983502 | Preserve both staged sides; observe provider rename. |
 | `particle_core` | 985426/7581040 | Preserve both staged sides; observe provider rename. |
 
-The preparer stages **360 client artifacts and 352 server artifacts**;
+The preparer stages **360 client artifacts and 347 server artifacts**;
 it does not statically exclude these 26 additional database candidates. Global
 `mods_optimizer_policy` records the pinned provider, database/override hashes,
 effective config and matched IDs. Each candidate's `pack_optimizer` record identifies
@@ -255,7 +304,7 @@ The runtime gate may accept an absent server ID only when its reviewed candidate
 record is backed by an actual regular file at that exact renamed path, inspected
 without following links, with the pinned whole-JAR checksum and the original `.jar`
 absent. The effective server-disabled count and IDs must be reported separately
-from the 352 staged server artifacts. A classification alone grants no exception;
+from the 347 staged server artifacts. A classification alone grants no exception;
 unrecognized absences, changed bytes, missing policy files or unproven renames fail
 verification. Loaded IDs remain version-checked, and every expected client ID stays
 required. This policy does not establish that the upcoming runtime will pass.
@@ -269,7 +318,7 @@ stopped during preparation, before any pack runtime or new screenshot.
 
 - Complete resolved client mod set: `run-fullpack-client/mods/*.jar`.
 - Dedicated-server mod set: `run-fullpack-server/mods/*.jar`, excluding only the
-  eight exact artifacts listed above. Retained server JARs are hard links to the same
+  thirteen exact artifacts listed above. Retained server JARs are hard links to the same
   client artifact bytes, avoiding a second large disk copy; no JAR is rewritten.
 - Isolated game directories: `run-fullpack-server` and `run-fullpack-client`.
 - Intermediate public downloads: `build/fullpack-downloads`.

@@ -40,6 +40,11 @@ neoForge {
             programArgument '--nogui'
             systemProperty 'unyieldingdex.smoke.keepAlive', 'true'
             systemProperty 'unyieldingdex.smoke.fullpack', Boolean.toString(fullPackSmoke)
+            // FML 4.0.44 explicitly supports this property. The released ORB JAR
+            // lacks its optional dev helpers; retain its bytes/common behavior
+            // and select released environment branches in this broad fixture.
+            // This remains a ModDevGradle launch, recorded by provenance checks.
+            if (fullPackSmoke) systemProperty 'production', 'true'
             if (fullPackSmoke) systemProperty 'unyieldingdex.smoke.provenance', file('build/fullpack-provenance.json').absolutePath
             jvmArgument(fullPackSmoke ? '-Xmx3G' : '-Xmx2G')
         }
@@ -50,6 +55,7 @@ neoForge {
             programArguments.addAll '--quickPlayMultiplayer', '127.0.0.1:25565', '--width', '1000', '--height', '700'
             systemProperty 'unyieldingdex.smoke.phase', smokePhase
             systemProperty 'unyieldingdex.smoke.fullpack', Boolean.toString(fullPackSmoke)
+            if (fullPackSmoke) systemProperty 'production', 'true'
             if (fullPackSmoke) systemProperty 'unyieldingdex.smoke.provenance', file('build/fullpack-provenance.json').absolutePath
             systemProperty 'unyieldingdex.smoke.client', 'true'
             jvmArgument(fullPackSmoke ? '-Xmx6G' : '-Xmx3G')

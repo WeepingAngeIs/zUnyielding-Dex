@@ -150,6 +150,56 @@ CLIENT_ONLY = {
         ],
         "primary_evidence_detail": "Official project Environment is Client. Exact SHA-matched JAR 3.1.5 declares only GraphicsBootstrapper and ImmediateWindowProvider earlywindow services, with no ordinary top-level mod ID. Retain those original client services without fabricating a server mod identity",
     },
+    1161177: {
+        "name": "Undertale Death Screen", "expected_file_id": 7111223,
+        "expected_sha256": "a64554bd6ad141cbfe1aa63f309f8a614992ccc00a087f6276b61bcae2ad77f3",
+        "reason": "Client death-screen animation addon; Run11 server construction attempted to load client Cloth Config GUI classes",
+        "primary_evidence_urls": [
+            "https://www.curseforge.com/minecraft/mc-mods/undertale-death-screen/files/7111223",
+            "https://github.com/Raik176/undertale-death-screen",
+        ],
+        "primary_evidence_detail": "Exact SHA-matched JAR 1.3.3 describes replacing the death screen, and its only mixins are client DeathScreenMixin and MinecraftMixin. Run11 identifies AbstractConfigListEntry invalid on DEDICATED_SERVER. The original client animation and configuration remain present",
+    },
+    1531224: {
+        "name": "Shoulder Surfing Reloaded: Camera Fixes & Additions", "expected_file_id": 8827465,
+        "expected_sha256": "191c24507424a0e45715001c2e0b4a8e996b37351aafe235b6583432273b13e3",
+        "reason": "Author publishes a client camera/aiming addon; Run11 constructor/event registration loaded net.minecraft.client.Minecraft on the dedicated server",
+        "primary_evidence_urls": [
+            "https://www.curseforge.com/minecraft/mc-mods/shoulder-surfing-reloaded-camera-fixes-additions/files/8827465",
+        ],
+        "primary_evidence_detail": "Official Environment is Client; exact SHA-matched JAR 2.1.1 declares Shoulder Surfing and its optional combat-camera dependencies on CLIENT. Most mixins are client camera/aiming fixes; a shared MixinCrossbowServerHeadYaw also exists, so this placement does not assert that every bundled helper is purely visual. Run11 supplies direct client-class dist failure evidence",
+        "coverage_excluded": ["Dedicated-server execution of the addon's shared crossbow-yaw helper; original client aiming/camera addon remains intact"],
+    },
+    1420751: {
+        "name": "Smart Particles", "expected_file_id": 7470043,
+        "expected_sha256": "a19d81c5a06180dd8539260c90bf42a5faa2a867ae215dc79b18c8c0b4833672",
+        "reason": "Client particle-rendering/limit optimization; Run11 mod constructor loaded the client Screen class on the dedicated server",
+        "primary_evidence_urls": [
+            "https://www.curseforge.com/minecraft/mc-mods/smart-particles/files/7470043",
+            "https://github.com/chedidandrew/Smart_Particles",
+        ],
+        "primary_evidence_detail": "Official Environment is Client; exact SHA-matched JAR 21.8.10 has only two client particle-manager/accessor mixins plus client configuration code. Run11 identifies Screen invalid on DEDICATED_SERVER",
+    },
+    1061284: {
+        "name": "Too Many Entities", "expected_file_id": 6698283,
+        "expected_sha256": "0a989d5d3938bec3bc576aecab38d2d67b8a59ab89bdd7f3e7f2de9da0ae3380",
+        "reason": "Client entity-visibility optimization; Run11 constructor registered client GUI configuration on the dedicated server",
+        "primary_evidence_urls": [
+            "https://www.curseforge.com/minecraft/mc-mods/too-many-entities/files/6698283",
+            "https://github.com/Discusser/TooManyEntities",
+        ],
+        "primary_evidence_detail": "Official Environment is Client; exact SHA-matched JAR 1.2.0 has only client WorldRenderer/DebugHud/EntityCulling mixins. Its published description explicitly retains the entities in the world and only hides their rendering. Run11 identifies Screen invalid on DEDICATED_SERVER",
+    },
+    1167848: {
+        "name": "Distraction Free Recipes", "expected_file_id": 7411492,
+        "expected_sha256": "f5cceae8395e7c15275c8c8cddecf52beb225be6a818b0be88aa43160d9305fa",
+        "reason": "Client recipe-viewer visibility/input addon; Run11 constructor/client configuration bootstrap loaded Screen on the dedicated server",
+        "primary_evidence_urls": [
+            "https://www.curseforge.com/minecraft/mc-mods/distraction-free-recipes/files/7411492",
+            "https://github.com/txnimc/DistractionFreeRecipes",
+        ],
+        "primary_evidence_detail": "Exact SHA-matched JAR 1.2.2 describes hiding the recipe viewer while not searching; all inspected mixins target EMI/JEI/REI screens, overlays or input (two are listed in the common mixin array but still target UI classes). Run11 identifies Screen invalid on DEDICATED_SERVER. This artifact is distinct from both-side ORB, which is retained",
+    },
 }
 
 # The source pack's own startup provider may rename known client mods to

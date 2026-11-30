@@ -113,6 +113,7 @@ manifest = {
     "run_attempt": os.environ.get("GITHUB_RUN_ATTEMPT", "1"),
     "scope": scope,
     "runtime_loading": "ModDevGradle development classpath compiled at this exact commit; JARs below were built in the same job. CI-only fixtures are excluded from the delivery JAR.",
+    "fullpack_launch_mode": "Only the broader fixture supplies FML's production system property so released mods do not call absent development helpers. FMLEnvironment.production must be true while FMLLoader.isProduction remains false. This is still a development launcher, not a retail installation; actual flags are required in completed runtime reports.",
     "built_jars": jars,
     "reused_baseline": reused_baseline,
     "fullpack_prepare_outcome": os.environ.get("FULLPACK_PREPARE_OUTCOME", "not attempted"),
@@ -142,6 +143,7 @@ lines += ["", "## Headless checks", "", manifest["headless_evidence"], "",
           "## Broader pack attempt", "",
           f"Preparation: **{manifest['fullpack_prepare_outcome'] or 'not attempted'}**. Runtime: **{manifest['fullpack_runtime_outcome'] or 'not attempted'}**.", "",
           "This separately reported attempt does not turn baseline results into full-pack evidence. See `build/fullpack-provenance.json` and the fullpack logs/results for its actual coverage and deviations.", "",
+          manifest["fullpack_launch_mode"], "",
           "## Exact build identity", ""]
 for jar in jars:
     lines.append(f"- `{jar['file']}` — SHA-256 `{jar['sha256']}`")
@@ -150,4 +152,14 @@ lines += ["", manifest["delivery_gate"], "", "Every captured file's SHA-256 is r
           "[Run 46516732329](https://github.com/WeepingAngeIs/zUnyielding-Dex/actions/runs/46516732329) has passing unit/server and early native-client checks, followed by a fixture form-lookup failure. It has no Dex screenshot. This evidence is retained rather than recreated as a visual demo.", "",
           manifest["privacy"], ""]
 (destination / "README.md").write_text("\n".join(lines))
+if os.environ.get("GITHUB_STEP_SUMMARY") and "FULLPACK_RUNTIME_OUTCOME" in os.environ:
+    new_captures = sum(not capture.get("reused", False) for capture in captures)
+    reused_captures = len(captures) - new_captures
+    with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a") as summary:
+        summary.write("\n## Verification scope and evidence\n\n")
+        if reused_baseline:
+            summary.write(f"Completed baseline/coexistence evidence is reused from [{reused_baseline['run']}]({reused_baseline['run']}); it was not rerun.\n\n")
+        summary.write(f"Broader derived-pack preparation: **{manifest['fullpack_prepare_outcome']}**. Runtime: **{manifest['fullpack_runtime_outcome']}**. These are the actual outcomes even when this optional attempt leaves the overall job green.\n\n")
+        summary.write(f"Original screenshots in this run: **{new_captures}**. Reused originals with their own provenance: **{reused_captures}**. Headless checks have logs/results and no screenshot.\n\n")
+        summary.write(f"Evidence artifact: `unyielding-dex-evidence-{commit}`. Consult its `EVIDENCE.json` and README for per-scenario scope, hashes and originating run/commit.\n\n")
 print(f"Collected {len(captures)} original screenshots and {len(files) - len(captures)} log/result files for {commit}")

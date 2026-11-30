@@ -20,6 +20,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import net.neoforged.fml.ModList;
+import net.neoforged.fml.loading.FMLEnvironment;
+import net.neoforged.fml.loading.FMLLoader;
 
 /**
  * CI-only activation gate. Reads the preparer's public metadata report, never the
@@ -84,6 +86,7 @@ final class FullpackProvenance {
         check(checks, "fullpack-preparation-ready", ready,
             "The exact bounded provenance file is identified by SHA-256; preparation must have succeeded");
         if (!ready) return false;
+        boolean runtimeEnvironmentVerified = verifyRuntimeEnvironment(side, report, checks);
 
         Map<String, String> loaded = new TreeMap<>();
         ModList.get().getMods().forEach(mod -> loaded.put(mod.getModId(), mod.getVersion().toString()));
@@ -225,7 +228,35 @@ final class FullpackProvenance {
             || RENDERER_IDS.stream().allMatch(id -> expected.containsKey(id) && loaded.containsKey(id));
         if (side.equals("client")) check(checks, "fullpack-original-renderers-active", renderers,
             "All six retained renderer/input game IDs must actually be loaded: " + RENDERER_IDS);
-        return optimizerPolicyVerified && complete && missing.isEmpty() && mismatched.isEmpty() && content && renderers;
+        return runtimeEnvironmentVerified && optimizerPolicyVerified && complete && missing.isEmpty()
+            && mismatched.isEmpty() && content && renderers;
+    }
+
+    private static boolean verifyRuntimeEnvironment(String side, Map<String, Object> report,
+                                                     List<Map<String, Object>> checks) {
+        // FML 4.0.44 explicitly supports this property in FMLEnvironment. The
+        // actual launch handler remains a dev handler, preserving its locators.
+        // This must never be represented as an installed production launch.
+        String target = FMLLoader.launcherHandlerName();
+        boolean environmentProduction = FMLEnvironment.production;
+        boolean loaderProduction = FMLLoader.isProduction();
+        String configured = System.getProperty("production", "absent");
+        String expectedTarget = side.equals("client") ? "forgeclientdev" : "forgeserverdev";
+        Map<String, Object> environment = new LinkedHashMap<>();
+        environment.put("launch_handler", target);
+        environment.put("dist", FMLEnvironment.dist.name());
+        environment.put("fml_environment_production", environmentProduction);
+        environment.put("fml_loader_production", loaderProduction);
+        environment.put("production_system_property", configured);
+        environment.put("scope", "NeoForge development launch with the loader-supported production environment flag for unmodified published mod JARs; not an installed or packaged production launcher");
+        report.put("fullpack_runtime_environment", environment);
+        report.put("runtime_scope", environment.get("scope"));
+        boolean verified = environmentProduction && !loaderProduction && configured.equals("true")
+            && expectedTarget.equals(target);
+        check(checks, "fullpack-production-mod-branches-with-dev-launcher", verified,
+            "Require FMLEnvironment.production=true, FMLLoader.isProduction=false and the explicit " + expectedTarget
+                + " handler; release-mod branches and development launch infrastructure are reported separately");
+        return verified;
     }
 
     private boolean verifyOptimizerPolicy(Map<String, Object> report, List<Map<String, Object>> checks) {
