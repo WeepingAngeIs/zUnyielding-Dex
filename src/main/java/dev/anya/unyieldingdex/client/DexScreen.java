@@ -1,0 +1,271 @@
+package dev.anya.unyieldingdex.client;
+
+import dev.anya.unyieldingdex.client.portrait.PortraitRequest;
+import dev.anya.unyieldingdex.data.CobblemonData;
+import dev.anya.unyieldingdex.data.DexData;
+import dev.anya.unyieldingdex.data.DexSearch;
+import dev.anya.unyieldingdex.data.client.ClientProgress;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.AbstractButton;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.client.gui.narration.NarrationElementOutput;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
+import net.minecraft.util.FormattedCharSequence;
+import org.lwjgl.glfw.GLFW;
+import java.util.*;
+
+/** Only a page of row widgets exists, and only visible portraits are requested. */
+public final class DexScreen extends Screen {
+    private static final int TEXT = 0xffe8e5ff, MUTED = 0xffb4b3cf, ACCENT = 0xffc4abff;
+    private static final int ROW_HEIGHT = 32;
+    private final List<DexData.SpeciesEntry> catalog;
+    private final List<String> types;
+    private final List<Row> rows = new ArrayList<>();
+    private List<DexData.SpeciesEntry> filtered = List.of();
+    private List<FormattedCharSequence> detailLines = List.of();
+    private EditBox search, biome;
+    private Button typeButton, progressButton, previous, next, formButton, shinyButton, pause;
+    private String searchValue = "", biomeValue = "";
+    private DexData.SpeciesEntry selected;
+    private int typeIndex, progressIndex, page, formIndex, rowCount, listWidth, detailX, detailWidth, detailTop;
+    private int detailScroll, ticks, lastRevision = -1, seenCount, caughtCount;
+    private boolean shiny;
+    private String note = "";
+    private static final String[] PROGRESS = {"All", "Seen", "Caught", "Unseen"};
+
+    public DexScreen() {
+        super(Component.translatable("screen.unyieldingdex.title"));
+        List<DexData.SpeciesEntry> loaded;
+        try { loaded = CobblemonData.catalog(); }
+        catch (RuntimeException | LinkageError unavailable) { loaded = List.of(); note = "The loaded species registry is unavailable."; }
+        catalog = loaded;
+        var set = new TreeSet<String>();
+        for (var species : catalog) { set.addAll(species.types()); for (var form : species.forms()) set.addAll(form.types()); }
+        var all = new ArrayList<String>(); all.add("all"); all.addAll(set); types = List.copyOf(all);
+    }
+    @Override protected void init() {
+        listWidth = Math.max(104, Math.min(224, (width - 36) * 43 / 100));
+        detailX = 24 + listWidth;
+        detailWidth = Math.max(72, width - detailX - 12);
+        rowCount = Math.max(1, Math.min(12, (height - 144) / ROW_HEIGHT));
+        rows.clear();
+        search = new EditBox(font, 12, 30, Math.max(84, width - 112), 20, Component.literal("Search species name, registry ID, or Pokédex number"));
+        search.setMaxLength(128); search.setHint(Component.literal("Search name / species / number")); search.setValue(searchValue);
+        search.setResponder(value -> { searchValue = value; applyFilters(true); }); addRenderableWidget(search);
+        pause = addRenderableWidget(Button.builder(Component.literal(ClientRuntime.portraits().isPaused() ? "Resume art" : "Pause art"), button -> {
+            var service = ClientRuntime.portraits(); service.setPaused(!service.isPaused());
+            button.setMessage(Component.literal(service.isPaused() ? "Resume art" : "Pause art"));
+        }).bounds(width - 92, 30, 80, 20).tooltip(Tooltip.create(Component.literal("Pause new portrait work. Existing cached portraits stay available."))).build());
+        typeButton = addRenderableWidget(Button.builder(Component.literal("Type: " + types.get(typeIndex)), button -> {
+            typeIndex = (typeIndex + (hasShiftDown() ? types.size() - 1 : 1)) % types.size();
+            button.setMessage(Component.literal("Type: " + types.get(typeIndex))); applyFilters(true);
+        }).bounds(12, 56, 82, 20).tooltip(Tooltip.create(Component.literal("Cycle types; Shift-click goes back. Matches alternate forms too."))).build());
+        progressButton = addRenderableWidget(Button.builder(Component.literal(PROGRESS[progressIndex]), button -> {
+            progressIndex = (progressIndex + 1) % PROGRESS.length;
+            button.setMessage(Component.literal(PROGRESS[progressIndex])); applyFilters(true);
+        }).bounds(98, 56, 62, 20).tooltip(Tooltip.create(Component.literal("Filter by Cobblemon's native seen / owned record."))).build());
+        biome = new EditBox(font, 164, 56, Math.max(40, width - 176), 20, Component.literal("Filter loaded server biome ID or #namespace:tag"));
+        biome.setMaxLength(128); biome.setHint(Component.literal("Biome ID / #tag")); biome.setValue(biomeValue);
+        biome.setResponder(value -> { biomeValue = value; ClientData.filterBiome(value); applyFilters(true); }); addRenderableWidget(biome);
+        biome.setTooltip(Tooltip.create(Component.literal("Enter an ID fragment, e.g. plains, or a full #namespace:tag. Uses server rules and visibility policy.")));
+        previous = addRenderableWidget(Button.builder(Component.literal("‹ Prev"), b -> { if (page > 0) { page--; rebuildRows(); } })
+                .bounds(12, height - 26, 54, 20).build());
+        next = addRenderableWidget(Button.builder(Component.literal("Next ›"), b -> { if ((page + 1) * rowCount < filtered.size()) { page++; rebuildRows(); } })
+                .bounds(70, height - 26, 54, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("Close"), b -> onClose()).bounds(width - 66, height - 26, 54, 20).build());
+        formButton = addRenderableWidget(Button.builder(Component.literal("Form"), b -> {
+            if (selected != null && !selected.forms().isEmpty()) { formIndex = (formIndex + 1) % selected.forms().size(); updateFormButtons(); }
+        }).bounds(detailX, 174, Math.max(36, detailWidth - 62), 20).build());
+        shinyButton = addRenderableWidget(Button.builder(Component.literal("Normal"), b -> {
+            shiny = !shiny; updateFormButtons();
+        }).bounds(detailX + detailWidth - 58, 174, 58, 20).tooltip(Tooltip.create(Component.literal("Preview normal or shiny artwork; does not change collection progress."))).build());
+        detailTop = 202;
+        // Small windows keep more room for conditions by shrinking the portrait area.
+        if (height < 300) { formButton.setY(148); shinyButton.setY(148); detailTop = 174; }
+        ClientData.filterBiome(biomeValue);
+        applyFilters(false); updateProgress(); setInitialFocus(search);
+    }
+    private void applyFilters(boolean resetPage) {
+        var matches = DexSearch.filter(catalog, searchValue, types.get(typeIndex), ClientData.biomeMatches());
+        if (progressIndex != 0) matches = matches.stream().filter(entry -> {
+            var progress = ClientProgress.read(entry.id());
+            return switch (progressIndex) { case 1 -> progress.seen(); case 2 -> progress.caught(); case 3 -> progress == DexData.Progress.UNSEEN; default -> true; };
+        }).toList();
+        filtered = matches;
+        if (resetPage) page = 0;
+        page = Math.min(page, Math.max(0, (filtered.size() - 1) / Math.max(1, rowCount)));
+        if (selected == null || !filtered.contains(selected)) select(filtered.isEmpty() ? null : filtered.getFirst());
+        rebuildRows(); rebuildDetails();
+    }
+    private void rebuildRows() {
+        for (var row : rows) removeWidget(row);
+        rows.clear();
+        int start = page * rowCount, end = Math.min(filtered.size(), start + rowCount);
+        for (int i = start; i < end; i++) {
+            var row = new Row(12, 102 + (i - start) * ROW_HEIGHT, listWidth, ROW_HEIGHT - 2, filtered.get(i));
+            rows.add(addRenderableWidget(row));
+        }
+        if (previous != null) previous.active = page > 0;
+        if (next != null) next.active = end < filtered.size();
+    }
+    private void select(DexData.SpeciesEntry entry) {
+        selected = entry; formIndex = 0; detailScroll = 0; updateFormButtons(); rebuildDetails();
+    }
+    private void updateFormButtons() {
+        if (formButton == null) return;
+        formButton.visible = shinyButton.visible = selected != null;
+        if (selected == null) return;
+        var form = form();
+        formButton.active = selected.forms().size() > 1;
+        String name = form == null ? "Standard" : form.name();
+        formButton.setMessage(Component.literal(shortText(name, formButton.getWidth() - 8)));
+        formButton.setTooltip(Tooltip.create(Component.literal("Form: " + name + ". Click to cycle. Native form progress: " +
+                (form == null ? "Unknown" : progressLabel(ClientProgress.readForm(selected.id(), form.name()))))));
+        shinyButton.setMessage(Component.literal(shiny ? "Shiny" : "Normal"));
+    }
+    private DexData.FormEntry form() {
+        return selected == null || selected.forms().isEmpty() ? null : selected.forms().get(Math.floorMod(formIndex, selected.forms().size()));
+    }
+    private PortraitRequest portrait(DexData.SpeciesEntry species, boolean current) {
+        var form = current ? form() : species.forms().isEmpty() ? null : species.forms().getFirst();
+        return new PortraitRequest(species.id(), form == null ? "normal" : form.name(), form == null ? List.of() : form.aspects(), current && shiny);
+    }
+    private void rebuildDetails() {
+        var lines = new ArrayList<FormattedCharSequence>();
+        if (selected != null) {
+            var body = ClientData.report(selected.id());
+            if (body.report() == null) {
+                wrap(lines, "Spawn data: " + body.status()); wrap(lines, body.note());
+            } else {
+                var report = body.report();
+                wrap(lines, "Source: " + report.source().name().toLowerCase(Locale.ROOT) + " server data");
+                wrap(lines, report.note());
+                if (report.rules().isEmpty()) wrap(lines, "No world-spawn rules reported. Other obtainment sources may exist.");
+                for (var rule : report.rules()) {
+                    wrap(lines, ""); wrap(lines, "• " + rule.id());
+                    wrap(lines, "Pokémon: " + rule.pokemon());
+                    wrap(lines, "Bucket: " + rule.bucket() + " | Context: " + rule.context());
+                    wrap(lines, "Level: " + rule.level() + " | Relative weight: " + rule.rawWeight());
+                    clauses(lines, "Requires any", rule.conditions());
+                    clauses(lines, "Excluded by any", rule.anticonditions());
+                    clauses(lines, "Also requires any", rule.compositeConditions());
+                    clauses(lines, "Also excluded by any", rule.compositeAnticonditions());
+                    if (!rule.biomes().isEmpty()) wrap(lines, "Resolved biomes: " + String.join(", ", rule.biomes()));
+                    if (rule.partial()) wrap(lines, "Some conditions are unavailable or shortened.");
+                    for (String note : rule.notes()) wrap(lines, note);
+                }
+                if (report.truncated()) wrap(lines, "Additional rules omitted by the display limit.");
+            }
+        }
+        detailLines = List.copyOf(lines);
+        detailScroll = Math.min(detailScroll, maxScroll());
+    }
+    private void clauses(List<FormattedCharSequence> lines, String label, List<DexData.ConditionClause> clauses) {
+        for (int i = 0; i < clauses.size(); i++) {
+            var clause = clauses.get(i); wrap(lines, label + " " + (i + 1) + " (AND): " + clause.kind());
+            clause.fields().forEach((name, value) -> wrap(lines, name + ": " + value));
+            if (clause.partial()) wrap(lines, "Additional conditions are unknown.");
+        }
+    }
+    private void wrap(List<FormattedCharSequence> lines, String text) {
+        if (lines.size() >= 3000 || font == null) return;
+        if (text.isEmpty()) lines.add(FormattedCharSequence.EMPTY);
+        else lines.addAll(font.split(Component.literal(text), Math.max(40, detailWidth - 10)));
+    }
+    private int maxScroll() { return Math.max(0, detailLines.size() - Math.max(1, (height - 36 - detailTop) / 11)); }
+    @Override public void tick() {
+        ticks++;
+        if (ClientData.revision() != lastRevision) { lastRevision = ClientData.revision(); applyFilters(false); }
+        if (ticks % 20 == 0) { updateProgress(); if (progressIndex != 0) applyFilters(false); updateFormButtons(); }
+    }
+    private void updateProgress() {
+        seenCount = caughtCount = 0;
+        if (!ClientProgress.isSynchronized()) return;
+        for (var entry : catalog) { var p = ClientProgress.read(entry.id()); if (p.seen()) seenCount++; if (p.caught()) caughtCount++; }
+    }
+    @Override public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+        graphics.fillGradient(0, 0, width, height, 0xf515182b, 0xf5231839);
+        graphics.drawString(font, title, 12, 12, TEXT, false);
+        String progress = ClientProgress.isSynchronized() ? "Seen " + seenCount + " · Caught " + caughtCount : "Progress: unknown / awaiting native sync";
+        if (width >= 480) graphics.drawString(font, shortText(progress, width - 160), 152, 12, MUTED, false);
+        graphics.fill(10, 100, 14 + listWidth, height - 32, 0x55101427);
+        graphics.fill(detailX - 4, 100, width - 10, height - 32, 0x5510152a);
+        var biomeStatus = ClientData.biomeBody();
+        String resultText = filtered.size() + " / " + catalog.size() + " species";
+        if (biomeStatus != null && !biomeStatus.status().equals("OK")) resultText = biomeStatus.note();
+        else if (!note.isEmpty()) resultText = note;
+        graphics.drawString(font, shortText(resultText, width - 24), 12, 84, MUTED, false);
+        if (filtered.isEmpty()) {
+            var empty = font.split(Component.literal(catalog.isEmpty() ? "The server has not supplied a species registry yet." : "No matches. Clear filters to browse all species."), listWidth - 8);
+            int y = 108; for (var line : empty) { graphics.drawString(font, line, 16, y, MUTED, false); y += 11; }
+        }
+        if (selected != null) renderSelected(graphics, mouseX, mouseY);
+        graphics.drawString(font, (page + 1) + " / " + Math.max(1, (filtered.size() + rowCount - 1) / rowCount), 130, height - 20, MUTED, false);
+        super.render(graphics, mouseX, mouseY, partialTick);
+    }
+    private void renderSelected(GuiGraphics g, int mouseX, int mouseY) {
+        int portraitSize = height < 300 ? 40 : 64;
+        ClientRuntime.portraits().draw(g, portrait(selected, true), detailX + detailWidth - portraitSize - 2, 104, portraitSize);
+        var heading = font.split(Component.literal(selected.displayName()), Math.max(40, detailWidth - portraitSize - 8));
+        int y = 106; for (var line : heading.subList(0, Math.min(2, heading.size()))) { g.drawString(font, line, detailX + 2, y, ACCENT, false); y += 10; }
+        g.drawString(font, shortText(String.join(" / ", form() == null ? selected.types() : form().types()), detailWidth - portraitSize - 8), detailX + 2, y + 2, MUTED, false);
+        if (height >= 300) g.drawString(font, progressLabel(ClientProgress.read(selected.id())), detailX + 2, y + 14, MUTED, false);
+        int bottom = height - 36;
+        if (bottom > detailTop) {
+            g.enableScissor(detailX, detailTop, width - 12, bottom);
+            int count = (bottom - detailTop) / 11 + 1;
+            for (int i = detailScroll; i < Math.min(detailLines.size(), detailScroll + count); i++)
+                g.drawString(font, detailLines.get(i), detailX + 2, detailTop + (i - detailScroll) * 11, TEXT, false);
+            g.disableScissor();
+            if (maxScroll() > 0) {
+                g.fill(width - 14, detailTop, width - 12, bottom, 0xff37354e);
+                int position = detailTop + (bottom - detailTop - 10) * detailScroll / maxScroll();
+                g.fill(width - 14, position, width - 12, position + 10, ACCENT);
+            }
+        }
+    }
+    @Override public boolean mouseScrolled(double x, double y, double dx, double dy) {
+        if (x >= detailX && y >= detailTop) { detailScroll = Math.max(0, Math.min(maxScroll(), detailScroll - (int) Math.signum(dy) * 3)); return true; }
+        if (x < detailX && y >= 100) { page = Math.max(0, Math.min(Math.max(0, (filtered.size() - 1) / rowCount), page - (int) Math.signum(dy))); rebuildRows(); return true; }
+        return super.mouseScrolled(x, y, dx, dy);
+    }
+    @Override public boolean keyPressed(int key, int scanCode, int modifiers) {
+        if (hasControlDown() && key == GLFW.GLFW_KEY_F) { setFocused(search); return true; }
+        if (key == GLFW.GLFW_KEY_PAGE_DOWN || key == GLFW.GLFW_KEY_PAGE_UP) {
+            int direction = key == GLFW.GLFW_KEY_PAGE_DOWN ? 1 : -1;
+            if (hasControlDown()) detailScroll = Math.max(0, Math.min(maxScroll(), detailScroll + direction * 6));
+            else { page = Math.max(0, Math.min(Math.max(0, (filtered.size() - 1) / rowCount), page + direction)); rebuildRows(); }
+            return true;
+        }
+        return super.keyPressed(key, scanCode, modifiers);
+    }
+    @Override public boolean isPauseScreen() { return false; }
+    private String shortText(String value, int pixels) {
+        return font.width(value) <= Math.max(1, pixels) ? value : font.plainSubstrByWidth(value, Math.max(1, pixels - 8)) + "…";
+    }
+    private static String progressLabel(DexData.Progress progress) {
+        return switch (progress) { case UNKNOWN -> "Unknown"; case UNSEEN -> "Unseen"; case SEEN -> "Seen"; case CAUGHT -> "Caught / owned"; };
+    }
+    private final class Row extends AbstractButton {
+        private final DexData.SpeciesEntry entry;
+        Row(int x, int y, int w, int h, DexData.SpeciesEntry entry) {
+            super(x, y, w, h, Component.literal(entry.displayName() + ", " + String.join(", ", entry.types()) + ", " + progressLabel(ClientProgress.read(entry.id()))));
+            this.entry = entry;
+            setTooltip(Tooltip.create(Component.literal(entry.id() + " · " + entry.forms().size() + " forms · " + progressLabel(ClientProgress.read(entry.id())))));
+        }
+        @Override public void onPress() { select(entry); }
+        @Override protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+            boolean current = entry.equals(selected);
+            g.fill(getX(), getY(), getX() + width, getY() + height, current ? 0xff473865 : isHoveredOrFocused() ? 0xff34314f : 0xff23263d);
+            if (isFocused() || current) g.renderOutline(getX(), getY(), width, height, isFocused() ? TEXT : 0xff8b75bb);
+            ClientRuntime.portraits().draw(g, portrait(entry, false), getX() + 3, getY() + 3, 24);
+            g.drawString(font, shortText(entry.displayName(), width - 34), getX() + 31, getY() + 5, TEXT, false);
+            String state = progressLabel(ClientProgress.read(entry.id()));
+            g.drawString(font, shortText("#" + entry.dexNumber() + " · " + state, width - 34), getX() + 31, getY() + 17, MUTED, false);
+        }
+        @Override protected void updateWidgetNarration(NarrationElementOutput output) { defaultButtonNarrationText(output); }
+    }
+}

@@ -1,0 +1,48 @@
+name: Test build
+on:
+  push:
+    branches: ['work/unyielding-dex-*']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: unyielding-dex-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    # Standard GitHub-hosted runner; this repository is public. No larger/paid runner.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Compile and run verification
+        run: ./gradlew --no-daemon clean build
+      - name: Record exact test artifact
+        if: success()
+        run: |
+          mkdir -p build/delivery
+          cp build/libs/unyielding-dex-*-test.*.jar build/delivery/ || cp build/libs/unyielding-dex-*.jar build/delivery/
+          rm -f build/delivery/*-sources.jar
+          sha256sum build/delivery/*.jar > build/delivery/SHA256SUMS.txt
+          printf '%s\n' "$GITHUB_SHA" > build/delivery/COMMIT.txt
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: unyielding-dex-test-${{ github.sha }}
+          path: build/delivery/
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: verification-${{ github.sha }}
+          path: |
+            build/reports/tests/
+            build/test-results/
+          if-no-files-found: ignore
+          retention-days: 30

@@ -1,0 +1,8 @@
+.gradle/
+build/
+run*/
+.idea/
+*.iml
+libs/
+out/
+.DS_Store
