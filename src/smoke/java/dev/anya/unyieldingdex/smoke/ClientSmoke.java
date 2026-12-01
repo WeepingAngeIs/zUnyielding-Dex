@@ -81,6 +81,10 @@ public final class ClientSmoke {
     private static Stage firstFailedStage;
     private static boolean failureCaptureAttempted;
     private static NativeOriginOnboarding originOnboarding;
+    private static NativeLoadingWarning loadingWarning;
+    private static boolean loadingWarningClockReset, loadingWarningRecorded;
+    private static NativeWorldWarning worldWarning;
+    private static boolean worldWarningClockReset, worldWarningRecorded;
     private static long nativeProgressReady;
     private static PortraitRequest normal, shiny, alolan, missing;
     private static long rendersBeforeReopen, rendersBeforeReload, diskBeforeReload, generationBeforeReload;
@@ -113,11 +117,13 @@ public final class ClientSmoke {
             REPORT.put("checks", CHECKS);
             REPORT.put("jvm_memory_initial", memorySnapshot(now));
             REPORT.put("readiness_changes", READINESS_CHANGES);
-            REPORT.put("readiness_observation_scope", "Client-tick observations may lag server events or network callbacks while the render thread is busy. Player, level, resource overlay and native progress are observed independently; a screen is recorded without being dismissed or treated as a sync prerequisite.");
+            REPORT.put("readiness_observation_scope", "Client-tick observations may lag server events or network callbacks while the render thread is busy. Player, level, resource overlay and native progress are observed independently. Reviewed pre-world loader and experimental-world warnings have separately recorded native continuations only if encountered; no screen is treated as a native-sync prerequisite.");
             REPORT.put("readiness_timeout_seconds", Map.of("world", FULLPACK ? 360 : 240,
                 "resources", FULLPACK ? 300 : 240, "native_progress", 60, "other_stage", 240,
                 "native_origin_onboarding", 120, "native_origin_helper", 60, "failure_capture", 10,
                 "overall_scope", "The external CI process and suite watchdogs remain authoritative; the launcher records their configured bounds"));
+            if (INTEGRATED) REPORT.put("native_loading_warning_helper_polling_budget_seconds", 30);
+            if (INTEGRATED) REPORT.put("native_world_warning_helper_polling_budget_seconds", 30);
             if (FULLPACK) REPORT.put("actual_graphics_backend", Map.of(
                 "version", String.valueOf(org.lwjgl.opengl.GL11.glGetString(org.lwjgl.opengl.GL11.GL_VERSION)),
                 "vendor", String.valueOf(org.lwjgl.opengl.GL11.glGetString(org.lwjgl.opengl.GL11.GL_VENDOR)),
@@ -164,6 +170,12 @@ public final class ClientSmoke {
         try {
             now = System.nanoTime();
             observeReadiness(minecraft, now);
+            // A native warning can precede Quick Play and any player/level. Only
+            // the exact reviewed warning may use its existing visible callback.
+            if (stage == Stage.WAIT_WORLD && INTEGRATED && (readiness.overlayClear() || loadingWarning != null)
+                && !continueNativeLoadingWarning(minecraft)) return;
+            if (stage == Stage.WAIT_WORLD && INTEGRATED && (readiness.overlayClear() || worldWarning != null)
+                && !continueNativeWorldWarning(minecraft)) return;
             // A newly observed world gets its resource-loading budget before any
             // old connection deadline is evaluated, even after a long blocked frame.
             if (stage == Stage.WAIT_WORLD && readiness.joined()) {
@@ -229,6 +241,73 @@ public final class ClientSmoke {
             check("uncaught-client-fixture-error", false, failure.toString());
             finish();
         }
+    }
+
+    private static boolean continueNativeLoadingWarning(Minecraft minecraft) {
+        if (loadingWarning == null) {
+            if (!NativeLoadingWarning.isLoadingScreen(minecraft.screen) || minecraft.getOverlay() != null) return true;
+            Object identity = REPORT.get("fullpack_provenance");
+            if (!(identity instanceof Map<?, ?> provenance) || !(provenance.get("sha256") instanceof String sha)) {
+                check("native-loading-warning-continuation", false, "The warning has no previously verified client provenance identity");
+                finish();
+                return false;
+            }
+            loadingWarning = new NativeLoadingWarning(sha);
+        }
+        var result = loadingWarning.poll(minecraft, ClientSmoke::captureOnboarding);
+        REPORT.put("native_loading_warning", result.evidence());
+        if (result.failed()) {
+            check("native-loading-warning-continuation", false, "The exact reviewed warning could not be continued safely; helper evidence records the failed predicate");
+            finish();
+            return false;
+        }
+        long callbackReturned = loadingWarning.callbackReturnedNanos();
+        if (callbackReturned != 0 && !loadingWarningClockReset) {
+            loadingWarningClockReset = true;
+            REPORT.put("native_loading_warning_callback_returned_ms", (callbackReturned - firstTick) / 1_000_000.0);
+            REPORT.put("world_wait_before_native_warning_continuation_ms", (callbackReturned - stageStart) / 1_000_000.0);
+            move(Stage.WAIT_WORLD);
+            REPORT.put("world_wait_clock_reset_after_native_warning_ms", (stageStart - firstTick) / 1_000_000.0);
+            REPORT.put("world_wait_clock_reset_scope", "One reset after the reviewed native callback returned; external process/suite deadlines remain authoritative");
+        }
+        if (result.complete() && !loadingWarningRecorded) {
+            loadingWarningRecorded = true;
+            REPORT.put("native_loading_warning_continuation_observed_ms", (System.nanoTime() - firstTick) / 1_000_000.0);
+            check("native-loading-warning-continuation", true,
+                "Exactly one reviewed SHA-pinned warning was captured before invoking its visible native Proceed callback; the original startup task then left the warning screen");
+        }
+        return true;
+    }
+
+    private static boolean continueNativeWorldWarning(Minecraft minecraft) {
+        if (worldWarning == null) {
+            if (!NativeWorldWarning.isWorldWarningScreen(minecraft.screen) || minecraft.getOverlay() != null) return true;
+            worldWarning = new NativeWorldWarning();
+        }
+        var result = worldWarning.poll(minecraft, ClientSmoke::captureOnboarding);
+        REPORT.put("native_experimental_world_warning", result.evidence());
+        if (result.failed()) {
+            check("native-experimental-world-warning-continuation", false,
+                "The observed world warning did not satisfy the reviewed disposable experimental-world/native-control predicates");
+            finish();
+            return false;
+        }
+        long callbackReturned = worldWarning.callbackReturnedNanos();
+        if (callbackReturned != 0 && !worldWarningClockReset) {
+            worldWarningClockReset = true;
+            REPORT.put("native_world_warning_callback_returned_ms", (callbackReturned - firstTick) / 1_000_000.0);
+            REPORT.put("world_wait_before_native_world_warning_continuation_ms", (callbackReturned - stageStart) / 1_000_000.0);
+            move(Stage.WAIT_WORLD);
+            REPORT.put("world_wait_clock_reset_after_native_world_warning_ms", (stageStart - firstTick) / 1_000_000.0);
+            REPORT.put("native_world_warning_clock_reset_scope", "One reset after the encountered experimental-world warning's native callback returned; external process/suite deadlines remain authoritative");
+        }
+        if (result.complete() && !worldWarningRecorded) {
+            worldWarningRecorded = true;
+            REPORT.put("native_world_warning_continuation_observed_ms", (System.nanoTime() - firstTick) / 1_000_000.0);
+            check("native-experimental-world-warning-continuation", true,
+                "The actual reviewed experimental-world prompt was captured before its visible native Create Backup and Load callback; native screen transition observed, with world loading verified separately");
+        }
+        return true;
     }
 
     private static void waitForResources(Minecraft minecraft, long now) {

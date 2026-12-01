@@ -56,6 +56,14 @@ jobs:
           run-id: 46521807630
           github-token: ${{ github.token }}
           path: build/previous-evidence
+      - name: Retain the original broader warning evidence
+        if: env.PACK_ONLY == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: unyielding-dex-evidence-dfb4520d336abf24220221a280438e9fd4a74992
+          run-id: 46546870033
+          github-token: ${{ github.token }}
+          path: build/previous-broader-evidence
       - name: Disposable server, cold / warm client and targeted coexistence
         if: env.PACK_ONLY != 'true'
         env:
