@@ -2,6 +2,7 @@
 
 A check is verified only when the corresponding **Test build** run/report passes.
 This checklist and successful compilation alone are not in-game evidence.
+The completed observations and artifact identities are in [RESULTS.md](RESULTS.md).
 
 ## Unit checks in Actions
 
@@ -33,12 +34,18 @@ not be described as the user's full-pack performance or hardware results.
 
 ## Original visual evidence
 
-Each continued verification run collects original in-game PNG captures, scoped JSON
-results, unit XML and process logs in **`unyielding-dex-evidence-<commit>`**. Its
-`EVIDENCE.json` and `README.md` identify the exact commit, run, same-job JAR hash,
-scenario and scope. Captures are copied without editing. The runtime uses the
-ModDevGradle development classpath compiled at that commit; the delivery JAR excludes
-the CI fixture.
+Each continuation consolidates original in-game PNG captures, scoped JSON results,
+unit XML and process logs in **`unyielding-dex-evidence-<commit>`**. Pack-only runs
+reuse the unchanged Run6 screenshots/results with their original run and commit,
+and add any new continuation evidence under its actual run and commit. They do not
+rerun completed baseline checks merely to repeat captures. `EVIDENCE.json` and
+`README.md` identify the scenario, origin and scope of each image; copied PNGs are
+unchanged. Runtime uses the ModDevGradle development classpath compiled at each
+test's recorded commit. The original delivered JAR is Run6's
+`unyielding-dex-0.1.0-test.1.jar`, SHA-256
+`5c0e8a64c011447171cb7758726040e1a27b4472eb61559fd511518e492f3e2f`.
+Pack-only runs reproduce and require that exact checksum. The CI fixture is excluded
+from the JAR; no production-launcher installation is implied.
 
 Scenarios include the actual first Dex page, native 320×240 GUI layout, shiny and
 alternate-form controls, missing custom artwork, and the Dex after a real resource
@@ -64,14 +71,39 @@ versions. These dependencies exist only in the CI smoke runtime; they are not pr
 requirements. A passing report is required before claiming live coexistence.
 
 A separately reported, bounded attempt reconstructs a public Unyielding 1.0.14-derived
-standalone configuration. It omits the replaced old Cobbledex and the unavailable
-EMIAccelerator reference, and records every other omission or substitution in
-`build/fullpack-provenance.json`. The pinned development classpath provides Cobblemon
+standalone configuration. It omits the replaced old Cobbledex, the unavailable
+EMIAccelerator reference, and the original required Unyielding companion whose
+exact public pin returned HTTP 403. The companion's progression, utilities and
+content are outside coverage; it is not optional in the original pack. Every
+omission or substitution is recorded in `build/fullpack-provenance.json`.
+The pinned development classpath provides Cobblemon
 and Kotlin for Forge; the latter differs from the pack's pin. Downloaded pack files
 remain ephemeral and are not uploaded. The fixture uses a disposable flat world,
-software OpenGL, a 3 GiB server and a 6 GiB client, so even a passing run is not the
+software OpenGL and a requested 3 GiB dedicated bootstrap, followed only after its
+clean shutdown by a 10 GiB client/integrated-server JVM. Earlier simultaneous
+client requests were 6 GiB through Run14 and 8 GiB in Run15. A passing run is not the
 user's live-world/GPU benchmark. A failed preparation or runtime attempt remains
 explicitly reported and does not become a full-pack success because the baseline passed.
+
+Current continuations record effective JVM heap sizes and bounded numeric host/RSS
+samples. World join, loaded-resource readiness and native progress have separate
+observations/deadlines. Native NeoOrigins setup, when exercised, is a separately
+labeled synthetic-player UI flow after those gates. An actual failure framebuffer
+is labeled as diagnostic evidence and cannot turn failed checks into a pass.
+The sequential continuation copies only its closed disposable world into the
+client's native Quick Play singleplayer folder. It requires distinct integrated
+data and current-phase seed/connection reports. This supplements dedicated evidence;
+it does not prove a successful broader client connection to a separate server.
+
+Startup consent is separate from world/data readiness. The CI-only helper can
+continue the single observed, SHA-pinned Drippy metadata warning through NeoForge's
+existing visible Proceed button after capturing that screen. It rejects loading
+errors, additional warnings and changed artifacts. If the precise native
+experimental-world backup confirmation appears for `unyielding-dex-ci`, a separate
+helper captures it before invoking **Create Backup and Load**. It does not handle
+other world warnings or alter saved flags directly. Reports distinguish a requested
+native callback and observed screen transition from successful world loading; these
+startup images are not passing Dex evidence or proof that a backup succeeded.
 
 ## Remaining full-pack/manual checks
 

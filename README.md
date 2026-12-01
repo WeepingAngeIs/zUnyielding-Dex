@@ -20,8 +20,16 @@ JEI, REI or map mod is required.
 - Optional map interface uses the same portrait service and defaults to denying
   markers without explicit visibility evidence. **No live Xaero adapter is shipped.**
 
-This is a test build. See [verification](docs/VERIFICATION.md) for the actual evidence
-and the limits of a baseline CI runtime compared with the full Unyielding pack.
+This is a test build. See the [verified results](docs/RESULTS.md) for the exact JAR,
+run, original screenshots, measured cache behavior and remaining pack limits.
+The [verification method](docs/VERIFICATION.md) explains the fixture and its scope.
+
+The [consolidated evidence artifact](https://github.com/WeepingAngeIs/zUnyielding-Dex/actions/runs/46550701621/artifacts/15440794305)
+contains 45 original screenshots with per-file provenance: the completed baseline,
+successful derived-pack cold/warm clients with real Alloette Vex artwork, and one
+retained earlier failure frame. Headless checks have separate logs/results. The
+derived pack has documented omissions and uses an integrated client world; see
+the results before treating it as exact Unyielding or remote-server parity.
 
 ## Controls
 
