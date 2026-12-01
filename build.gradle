@@ -38,7 +38,9 @@ neoForge {
             sourceSet = sourceSets.smoke
             gameDirectory = file(fullPackSmoke ? 'run-fullpack-server' : 'run-smoke-server')
             programArgument '--nogui'
-            systemProperty 'unyieldingdex.smoke.keepAlive', 'true'
+            // Broader runs save and stop this bootstrap before the integrated
+            // client starts, avoiding two simultaneous modded game JVMs.
+            systemProperty 'unyieldingdex.smoke.keepAlive', Boolean.toString(!fullPackSmoke)
             systemProperty 'unyieldingdex.smoke.fullpack', Boolean.toString(fullPackSmoke)
             // FML 4.0.44 explicitly supports this property. The released ORB JAR
             // lacks its optional dev helpers; retain its bytes/common behavior
@@ -52,16 +54,18 @@ neoForge {
             client()
             sourceSet = sourceSets.smoke
             gameDirectory = file(fullPackSmoke ? 'run-fullpack-client' : 'run-smoke-client')
-            programArguments.addAll '--quickPlayMultiplayer', '127.0.0.1:25565', '--width', '1000', '--height', '700'
+            if (fullPackSmoke) programArguments.addAll '--quickPlaySingleplayer', 'unyielding-dex-ci'
+            else programArguments.addAll '--quickPlayMultiplayer', '127.0.0.1:25565'
+            programArguments.addAll '--width', '1000', '--height', '700'
             systemProperty 'unyieldingdex.smoke.phase', smokePhase
             systemProperty 'unyieldingdex.smoke.fullpack', Boolean.toString(fullPackSmoke)
+            systemProperty 'unyieldingdex.smoke.integrated', Boolean.toString(fullPackSmoke)
             if (fullPackSmoke) systemProperty 'production', 'true'
             if (fullPackSmoke) systemProperty 'unyieldingdex.smoke.provenance', file('build/fullpack-provenance.json').absolutePath
             systemProperty 'unyieldingdex.smoke.client', 'true'
-            // Run14 exhausted the requested 6 GiB during whole-pack model baking,
-            // before opening the Dex. Keep the real selected packs and record the
-            // actual heap alongside bounded runner-memory samples in CI.
-            jvmArgument(fullPackSmoke ? '-Xmx8G' : '-Xmx3G')
+            // One client/integrated-server JVM plus one 512 MiB Gradle daemon.
+            // The separate 3 GiB bootstrap must exit before this starts.
+            jvmArgument(fullPackSmoke ? '-Xmx10G' : '-Xmx3G')
         }
     }
 }

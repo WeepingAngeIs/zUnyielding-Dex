@@ -62,6 +62,8 @@ patterns = [
     "build/fullpack-provenance.json",
     "run-fullpack-client/smoke-*.png",
     "run-fullpack-client/smoke-client-*.json",
+    "run-fullpack-client/smoke-integrated-server-*.json",
+    "run-fullpack-client/smoke-progress-seed-*.json",
     "run-fullpack-server/smoke-server.json",
     "run-fullpack-server/smoke-progress-seed-*.json",
     "run-fullpack-server/logs/latest.log",
@@ -118,7 +120,7 @@ for pattern in patterns:
             phase = "coexistence" if "coexistence" in source.name else "warm / fresh JVM" if "warm" in source.name else "cold"
             capture_scope = scope
             if "fullpack" in relative.as_posix():
-                capture_scope = "Actual client using a public Unyielding 1.0.14-derived fixture. Read fullpack-provenance.json for every omission/substitution; software OpenGL and synthetic disposable world, not the user's installation."
+                capture_scope = "Actual client attempt using a public Unyielding 1.0.14-derived fixture, configured for a disposable integrated world after a separate dedicated bootstrap. Read the phase reports for actual reached state and fullpack-provenance.json for omissions/substitutions. Software OpenGL; not the user's installation or broader remote-handshake parity."
                 phase = "derived-pack " + phase
             elif phase == "coexistence":
                 capture_scope += " Targeted coexistence adds exact public Cobbledex 2.32.18, optimizer beta.2 and EMI 1.1.24; see dependency hashes."
@@ -134,6 +136,7 @@ manifest = {
     "scope": scope,
     "runtime_loading": "ModDevGradle development classpath compiled at this exact commit; JARs below were built in the same job. CI-only fixtures are excluded from the delivery JAR.",
     "fullpack_launch_mode": "Only the broader fixture supplies FML's production system property so released mods do not call absent development helpers. FMLEnvironment.production must be true while FMLLoader.isProduction remains false. This is still a development launcher, not a retail installation; actual flags are required in completed runtime reports.",
+    "fullpack_topology": "This continuation requires the dedicated bootstrap to save and terminate before copying its disposable world for native Quick Play singleplayer. Client/integrated-server cold and warm phases share one game JVM at a time. Their data reports are separate from dedicated linkage/mod-set evidence and do not prove broader remote-handshake parity.",
     "built_jars": jars,
     "reused_baseline": reused_baseline,
     "fullpack_prepare_outcome": os.environ.get("FULLPACK_PREPARE_OUTCOME", "not attempted"),
@@ -166,6 +169,7 @@ lines += ["", "## Headless checks", "", manifest["headless_evidence"], "",
           f"Preparation: **{manifest['fullpack_prepare_outcome'] or 'not attempted'}**. Runtime: **{manifest['fullpack_runtime_outcome'] or 'not attempted'}**.", "",
           "This separately reported attempt does not turn baseline results into full-pack evidence. See `build/fullpack-provenance.json` and the fullpack logs/results for its actual coverage and deviations.", "",
           manifest["fullpack_launch_mode"], "",
+          manifest["fullpack_topology"], "",
           "## Exact build identity", ""]
 for jar in jars:
     lines.append(f"- `{jar['file']}` — SHA-256 `{jar['sha256']}`")
@@ -174,6 +178,7 @@ lines += ["", manifest["delivery_gate"], "", "Every captured file's SHA-256 is r
           "[Run 46516732329](https://github.com/WeepingAngeIs/zUnyielding-Dex/actions/runs/46516732329) has passing unit/server and early native-client checks, followed by a fixture form-lookup failure. It has no Dex screenshot. This evidence is retained rather than recreated as a visual demo.", "",
           "[Run 46535065752](https://github.com/WeepingAngeIs/zUnyielding-Dex/actions/runs/46535065752) passed the broader server checks but could not create the client GL window; no new screenshot. Its copied server-log snapshot has a disclosed manifest discrepancy in `docs/RESULTS.md`; subsequent collectors hash the copied payload.", "",
           "[Run 46536802101](https://github.com/WeepingAngeIs/zUnyielding-Dex/actions/runs/46536802101) initialized real OpenGL 4.5 and passed client mod checks, then exhausted the Java heap during pack resource loading before opening the Dex. Minecraft dropped selected file packs; no new screenshot or valid Dex timing. Its 55 payload hashes match. These earlier results are linked, not reclassified as this run's results.", "",
+          "[Run 46540051622](https://github.com/WeepingAngeIs/zUnyielding-Dex/actions/runs/46540051622) ended cancelled after its runtime remained active beyond the expected deadlines. Only its pre-attempt reused baseline snapshot was available; completed job-log retrieval returned404. No new broader result or screenshot is claimed, and the cause was not established by those observations.", "",
           manifest["privacy"], ""]
 (destination / "README.md").write_text("\n".join(lines))
 if os.environ.get("GITHUB_STEP_SUMMARY") and "FULLPACK_RUNTIME_OUTCOME" in os.environ:

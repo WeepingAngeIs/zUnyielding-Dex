@@ -19,6 +19,8 @@ jobs:
       # that the product JAR is byte-for-byte unchanged before pack-only work.
       PACK_ONLY: ${{ contains(github.event.head_commit.message, '[pack-only]') }}
     steps:
+      - name: Start job evidence clock
+        run: date +%s > "$RUNNER_TEMP/unyieldingdex-verification-start"
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with:
@@ -28,7 +30,7 @@ jobs:
         with:
           cache-read-only: false
       - name: Reserve time for evidence collection
-        run: date +%s > .ci-verification-start
+        run: cp "$RUNNER_TEMP/unyieldingdex-verification-start" .ci-verification-start
       - name: Compile and run verification
         if: env.PACK_ONLY != 'true'
         run: ./gradlew --no-daemon clean build smokeClasses
@@ -92,6 +94,7 @@ jobs:
         run: python3 scripts/prepare-pack-fixture.py
       - name: Attempt derived-pack cold / warm runtime
         id: fullpack_runtime
+        timeout-minutes: 28
         if: success() && steps.fullpack_prepare.outcome == 'success'
         continue-on-error: true
         env:

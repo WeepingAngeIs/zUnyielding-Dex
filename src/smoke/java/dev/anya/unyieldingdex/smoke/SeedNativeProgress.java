@@ -8,6 +8,7 @@ import dev.anya.unyieldingdex.DexConfig;
 import dev.anya.unyieldingdex.network.DexNetwork;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -27,20 +28,36 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 public final class SeedNativeProgress {
     private static final Map<ServerPlayer, Boolean> SEEDED = new IdentityHashMap<>();
     private static int connections;
+    private static volatile long integratedSeedCompleted;
 
     private SeedNativeProgress() {}
 
+    static long integratedSeedCompletedNanos() { return integratedSeedCompleted; }
+
     @SubscribeEvent
     public static void tick(ServerTickEvent.Post event) {
-        if (FMLEnvironment.dist != Dist.DEDICATED_SERVER || !Boolean.getBoolean("unyieldingdex.smoke.keepAlive")) return;
+        boolean integrated = SmokeMod.isIntegratedFixtureServer(event.getServer());
+        boolean dedicated = FMLEnvironment.dist == Dist.DEDICATED_SERVER
+            && event.getServer().isDedicatedServer() && Boolean.getBoolean("unyieldingdex.smoke.keepAlive");
+        if (!dedicated && !integrated) return;
         for (ServerPlayer player : event.getServer().getPlayerList().getPlayers()) {
             if (player.tickCount < 40 || SEEDED.containsKey(player) || !player.connection.hasChannel(DexNetwork.Query.TYPE)) continue;
             SEEDED.put(player, true);
             Map<String, Object> report = new LinkedHashMap<>();
             report.put("fixture", "disposable-native-pokedex-seed");
+            report.put("scope", integrated ? "Explicit disposable integrated fixture; serialized in-memory connection, not a remote server handshake"
+                : "Disposable dedicated-server fixture player");
+            report.put("time", Instant.now().toString());
             report.put("connection", ++connections);
             report.put("player_tick", player.tickCount);
+            boolean memoryConnection = player.connection.getConnection().isMemoryConnection();
+            report.put("memory_connection", memoryConnection);
+            report.put("logical_server_is_dedicated", event.getServer().isDedicatedServer());
+            if (integrated) report.put("phase", SmokeMod.integratedPhase());
             try {
+                if (integrated && !memoryConnection) {
+                    throw new IllegalStateException("The integrated smoke fixture may seed only its local in-memory player connection");
+                }
                 var manager = Cobblemon.INSTANCE.getPlayerDataManager().getPokedexData(player);
                 var bulbasaur = ResourceLocation.parse("cobblemon:bulbasaur");
                 var eevee = ResourceLocation.parse("cobblemon:eevee");
@@ -73,8 +90,10 @@ public final class SeedNativeProgress {
                 failure.printStackTrace();
             }
             try {
-                Files.writeString(Path.of("smoke-progress-seed-" + connections + ".json"),
+                String phase = integrated ? SmokeMod.integratedPhase() + "-" : "";
+                Files.writeString(Path.of("smoke-progress-seed-" + phase + connections + ".json"),
                     new GsonBuilder().setPrettyPrinting().create().toJson(report));
+                if (integrated && Boolean.TRUE.equals(report.get("passed"))) integratedSeedCompleted = System.nanoTime();
                 System.out.println("UNYIELDING_DEX_PROGRESS_SEED " + report.get("passed"));
             } catch (Exception failure) {
                 failure.printStackTrace();

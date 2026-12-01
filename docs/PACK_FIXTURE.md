@@ -449,21 +449,51 @@ all 13 selected file resource packs in its fallback. The subsequent `WAIT_JOIN`
 timeout is not evidence of a missing native progress packet or an Origins UI
 dependency. No new image or Dex timing was produced by that attempt.
 
-The next fixture budget requests an 8 GiB client and retains the 3 GiB server.
-The two concurrent single-use Gradle daemons request at most 512 MiB each, with
-one worker per invocation and task parallelism disabled. This leaves nominal native/OS headroom within the
-[standard public Ubuntu runner's 16 GB](https://docs.github.com/en/actions/reference/runners/github-hosted-runners#standard-github-hosted-runners-for-public-repositories);
-it does not reserve or pay for a larger runner. The default game GC and asset-worker
-settings remain unchanged. Each JVM reports its actual maximum/committed/free heap;
+Run 46540051622 requested an 8 GiB client alongside the 3 GiB server, with 512 MiB
+per Gradle daemon. It remained active beyond its cooperative deadlines and ended
+cancelled. Only its pre-attempt baseline snapshot was available, and completed
+job-log retrieval returned404. Those observations do not establish a memory cause,
+a successful client phase or a new screenshot.
+
+The current fixture runs the dedicated bootstrap first with a 3 GiB heap and
+requests native shutdown after its existing data/activation checks. Before starting
+the client it requires exit code0 and a terminated process group, acquires the
+closed world's POSIX session lock, and copies that fresh disposable world to
+`run-fullpack-client/saves/unyielding-dex-ci`, excluding `session.lock`. No world
+or player save is uploaded. Native `--quickPlaySingleplayer unyielding-dex-ci`
+then opens the world in cold and warm client JVMs, each requesting 10 GiB shared
+by client and integrated server. Only one 512 MiB Gradle daemon is needed at a
+time, with one worker and task parallelism disabled. This removes simultaneous
+game JVMs within the [standard public Ubuntu runner's 16 GB](https://docs.github.com/en/actions/reference/runners/github-hosted-runners#standard-github-hosted-runners-for-public-repositories);
+it does not reserve or pay for a larger runner or establish sufficient memory
+until measured. The default game GC and asset-worker settings remain unchanged.
+Each JVM reports its actual maximum/committed/free heap;
 `build/smoke/fullpack-resource-budget.json` records bounded numeric host/cgroup and
 aggregate Java RSS samples, without command lines, environment values or heap dumps.
 
 The broader runtime has a 26-minute suite cap and a 15-minute client-process cap,
-always shortened by the existing 30-minute overall verification deadline. Client
+always shortened by a 30-minute verification deadline whose clock now starts
+before checkout/Java/Gradle setup. The runtime step additionally has an independent
+28-minute GitHub timeout within the 35-minute job limit. Cooperative Python waits
+alone cannot interrupt every stalled operation; cancellation can still prevent a
+final upload, which is why the baseline snapshot is preserved first. Cleanup now
+checks the recorded process group after wrapper exit and attempts both client and
+server cleanup independently. Client
 readiness separately observes world join, resource overlays and native progress;
 strict active-pack assertions cannot be waived by extending the wait. A failure
 capture, if an initialized framebuffer is available, is labeled as a failed stage
 and does not establish successful Dex or headless verification.
+
+Integrated startup records `smoke-integrated-server-<phase>.json`, while its seeded
+native progress uses `smoke-progress-seed-<phase>-<connection>.json`. Every integrated
+mutation requires explicit fullpack/client/integrated flags, the supported phase,
+physical client distribution, a non-dedicated logical server, the exact disposable
+world basename and an actual in-memory player connection. The launcher requires
+both the client and integrated data reports to pass. Those data/UI/cache checks are
+separate from the earlier dedicated mod-set and linkage report; they do not prove
+broader remote-handshake parity. NeoForge's local payload path remains ordinary
+networking rather than a fake fixture reply, but some registry/configuration
+handshake work intentionally skips memory connections.
 
 After resources and native progress are ready, a CI-only helper can complete the
 original NeoOrigins 2.2.27 picker through its visible search, selection and Confirm
@@ -483,8 +513,8 @@ the onboarding or Dex checks passed.
 
 Preparation has an eight-minute maximum, at most eight download workers, a 512 MiB
 per-download limit and a 4 GiB aggregate transfer limit. It additionally stops by
-30 minutes after `.ci-verification-start`, reserving five minutes in the overall
-35-minute job for cleanup and evidence. It rejects unsafe paths, symbolic links,
+30 minutes after `.ci-verification-start`, leaving a nominal cleanup/collection
+reserve in the overall 35-minute job. It rejects unsafe paths, symbolic links,
 encrypted entries, unexpected source hashes and duplicate staging targets.
 
 The standard GitHub-hosted runner and software renderer do not reproduce the user's

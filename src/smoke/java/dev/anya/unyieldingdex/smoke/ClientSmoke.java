@@ -60,6 +60,7 @@ public final class ClientSmoke {
     };
     private static final boolean COLD = PHASE.equals("cold") || PHASE.endsWith("-cold");
     private static final boolean FULLPACK = Boolean.getBoolean("unyieldingdex.smoke.fullpack");
+    private static final boolean INTEGRATED = FULLPACK && Boolean.getBoolean("unyieldingdex.smoke.integrated");
     private static final long TIMEOUT_NANOS = 240_000_000_000L;
     private static final Map<String, Object> REPORT = new LinkedHashMap<>();
     private static final List<Map<String, Object>> CHECKS = new ArrayList<>();
@@ -123,9 +124,12 @@ public final class ClientSmoke {
                 "renderer", String.valueOf(org.lwjgl.opengl.GL11.glGetString(org.lwjgl.opengl.GL11.GL_RENDERER)),
                 "software_rendering_requested", "1".equals(System.getenv("LIBGL_ALWAYS_SOFTWARE")),
                 "scope", "Actual initialized client OpenGL context; not the generic fallback text in a failed-window crash report"));
-            REPORT.put("scope", FULLPACK
+            REPORT.put("scope", INTEGRATED
+                ? "Unyielding-derived client/integrated-world attempt after the separately checked dedicated bootstrap exited. Actual in-memory native data/UI/cache coverage, not broader remote-handshake parity or an exact user installation. Accompanying provenance lists every omission/substitution."
+                : FULLPACK
                 ? "Unyielding-derived pack attempt plus original synthetic smoke fixtures. Accompanying CI provenance lists the exact source version, installed files and omissions; complete full-pack parity is not asserted."
                 : "Real GPU/client and local dedicated server with Cobblemon and one original synthetic data fixture; not the full Unyielding pack.");
+            REPORT.put("requested_server_topology", INTEGRATED ? "Disposable integrated world unyielding-dex-ci; separate dedicated bootstrap must already be stopped" : "Disposable localhost dedicated server");
             REPORT.put("pack_provenance_reference", System.getProperty("unyieldingdex.smoke.provenance", "Accompanying CI artifact manifest"));
             REPORT.put("frame_interval_scope", "Wall-clock intervals between rendered frames, including vsync, tick work and resource waits; not isolated GPU times. Per-stage p95 uses at most the first 8192 samples; count, mean and maximum include every observed interval.");
             REPORT.put("fixture_seed_scope", "Before opening, this fixture waits for deliberately seeded native SEEN/OWNED records. First observed native sync and seeded-progress confirmation are reported separately.");
@@ -238,6 +242,14 @@ public final class ClientSmoke {
             return;
         }
         if (++stableTicks < 5) return;
+        if (INTEGRATED) {
+            var server = net.neoforged.neoforge.server.ServerLifecycleHooks.getCurrentServer();
+            boolean actual = server != null && SmokeMod.isIntegratedFixtureServer(server);
+            check("actual-disposable-integrated-server", actual,
+                "Observed the explicitly guarded non-dedicated logical server in this client JVM");
+            if (!actual) { finish(); return; }
+            REPORT.put("actual_server_class", server.getClass().getName());
+        }
         if (FULLPACK && !fullpackProvenance.verifyClientResources("joined",
             minecraft.getResourceManager().listPacks().map(pack -> pack.packId()).toList(), REPORT, CHECKS)) {
             finish();
@@ -256,6 +268,11 @@ public final class ClientSmoke {
             return;
         }
         if (!readiness.overlayClear() || !readiness.seeded()) return;
+        if (INTEGRATED) {
+            long seed = SeedNativeProgress.integratedSeedCompletedNanos();
+            if (seed == 0) return;
+            REPORT.put("current_phase_integrated_seed_completed_ms", (seed - firstTick) / 1_000_000.0);
+        }
         nativeProgressReady = now;
         REPORT.put("native_progress_ready_ms", (now - firstTick) / 1_000_000.0);
         REPORT.put("native_progress_wait_after_resources_ms", (now - stageStart) / 1_000_000.0);
@@ -265,8 +282,11 @@ public final class ClientSmoke {
         check("native-seen-owned-sync", ClientProgress.read("cobblemon:bulbasaur") == DexData.Progress.SEEN
             && ClientProgress.read("cobblemon:eevee") == DexData.Progress.CAUGHT
             && ClientProgress.read("cobblemon:vulpix") == DexData.Progress.UNSEEN,
-            "Received native Bulbasaur SEEN, Eevee OWNED→CAUGHT and Vulpix UNREGISTERED→UNSEEN from the dedicated fixture");
-        check("optional-server-channel", ClientData.supported(), "Dedicated fixture negotiated optional Unyielding Dex channel");
+            "Received native Bulbasaur SEEN, Eevee OWNED→CAUGHT and Vulpix UNREGISTERED→UNSEEN from the "
+                + (INTEGRATED ? "integrated fixture" : "dedicated fixture"));
+        check("optional-server-channel", ClientData.supported(), INTEGRATED
+            ? "Optional Unyielding Dex channel available on the actual integrated connection; remote handshake parity is not asserted"
+            : "Dedicated fixture negotiated optional Unyielding Dex channel");
         if (FULLPACK) {
             originOnboarding = new NativeOriginOnboarding();
             move(Stage.NATIVE_ORIGIN_ONBOARDING);
@@ -377,7 +397,11 @@ public final class ClientSmoke {
             REPORT.putIfAbsent("native_sync_observed_relative_to_world_join_ms",
                 (nativeSyncObserved - worldObserved) / 1_000_000.0);
         }
-        if (observed.seeded()) REPORT.putIfAbsent("seeded_native_progress_confirmed_ms", elapsed);
+        if (observed.seeded()) {
+            REPORT.putIfAbsent("first_observed_native_fixture_values_ms", elapsed);
+            if (!INTEGRATED || SeedNativeProgress.integratedSeedCompletedNanos() != 0)
+                REPORT.putIfAbsent("seeded_native_progress_confirmed_ms", elapsed);
+        }
         boolean changed = !observed.equals(readiness);
         readiness = observed;
         if (changed) {

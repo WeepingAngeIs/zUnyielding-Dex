@@ -6,6 +6,8 @@ import json
 import hashlib
 import os
 import pathlib
+import shutil
+import fcntl
 import signal
 import subprocess
 import sys
@@ -26,6 +28,12 @@ out.mkdir(parents=True, exist_ok=True)
 resource_started = time.monotonic()
 resource_samples = []
 last_resource_sample = 0.0
+cleanup_records = []
+runtime_topology = {
+    "mode": "Sequential dedicated bootstrap, then real client/integrated-server cold and warm JVMs",
+    "world_folder": "unyielding-dex-ci",
+    "scope": "Integrated data serialization, UI and cache coverage; not broader remote-handshake parity. Baseline dedicated-network evidence remains separate.",
+}
 
 def sample_resources(phase, force=False):
     """Bounded numeric diagnostics only; never collect argv, env, heaps or saves."""
@@ -64,14 +72,21 @@ def sample_resources(phase, force=False):
         resource_samples.append(sample)
     document = {
         "scope": "Numeric resource samples from this disposable standard GitHub-hosted runner, not a user machine or isolated Dex allocation profile.",
-        "requested_heap_mib": {"client": 8192, "server": 3072, "each_concurrent_gradle_daemon": 512},
+        "requested_heap_mib": {"client_with_integrated_server": 10240, "earlier_dedicated_bootstrap": 3072, "one_gradle_daemon_at_a_time": 512},
+        "topology": runtime_topology, "cleanup": cleanup_records,
         "effective_heap_evidence": "Runtime.maxMemory values in each client/server JSON; requested ceilings are not assumed to be actual allocations.",
         "sample_interval_seconds": 5, "maximum_samples": 400, "samples": resource_samples,
         "suite_cap_seconds": 1560, "client_process_cap_seconds": 900,
         "overall_cap_seconds_since_verification_start": 1800,
         "privacy": "No process arguments, environment values, heap dumps or player data collected.",
     }
-    (out / "fullpack-resource-budget.json").write_text(json.dumps(document, indent=2) + "\n")
+    target = out / "fullpack-resource-budget.json"
+    temporary = target.with_suffix(".tmp")
+    try:
+        temporary.write_text(json.dumps(document, indent=2) + "\n")
+        temporary.replace(target)
+    except OSError as failure:
+        print("Numeric resource snapshot unavailable: " + type(failure).__name__, flush=True)
 
 sample_resources("before_server", force=True)
 server_dir = root / ("run-fullpack-server" if fullpack else "run-smoke-server")
@@ -100,15 +115,64 @@ if fullpack:
     with (client_dir / "options.txt").open("a") as options:
         options.write("resourcePacks:" + json.dumps(provenance.get("resource_pack_order", ["vanilla", "mod_resources"])) + "\n")
 
-def stop(process):
-    if process is None or process.poll() is not None:
-        return
-    os.killpg(process.pid, signal.SIGTERM)
+def group_exists(group):
     try:
-        process.wait(timeout=15)
-    except subprocess.TimeoutExpired:
-        os.killpg(process.pid, signal.SIGKILL)
-        process.wait(timeout=10)
+        os.killpg(group, 0)
+        return True
+    except ProcessLookupError:
+        return False
+
+def stop(process, label="fixture"):
+    """Clean the owned process group even when its Gradle wrapper already exited."""
+    if process is None:
+        return True
+    record = {"label": label, "process_group": process.pid}
+    try:
+        if group_exists(process.pid):
+            try:
+                os.killpg(process.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+            deadline = time.monotonic() + 15
+            while group_exists(process.pid) and time.monotonic() < deadline:
+                process.poll()
+                time.sleep(.2)
+            if group_exists(process.pid):
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                    record["escalated_to_sigkill"] = True
+                except ProcessLookupError:
+                    pass
+        try:
+            record["wrapper_exit_code"] = process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            record["wrapper_wait_timed_out"] = True
+        deadline = time.monotonic() + 3
+        while group_exists(process.pid) and time.monotonic() < deadline:
+            time.sleep(.2)
+        record["group_gone"] = not group_exists(process.pid)
+    except OSError as failure:
+        record["cleanup_error"] = type(failure).__name__
+        record["group_gone"] = False
+    cleanup_records.append(record)
+    return record["group_gone"]
+
+def prepare_integrated_world():
+    source = server_dir / "world"
+    destination = client_dir / "saves/unyielding-dex-ci"
+    if not (source / "level.dat").is_file() or destination.exists():
+        raise RuntimeError("Expected one newly saved disposable bootstrap world and a fresh destination")
+    if any(path.is_symlink() for path in source.rglob("*")):
+        raise RuntimeError("Refusing a symlink in the disposable world copy")
+    # Java FileChannel's session lock and POSIX lockf use record locks. Keep the
+    # closed source locked while copying; never copy its lock into the client.
+    with (source / "session.lock").open("r+b") as lock:
+        fcntl.lockf(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        shutil.copytree(source, destination, ignore=shutil.ignore_patterns("session.lock"))
+    runtime_topology.update({"dedicated_bootstrap_terminated_before_client": True,
+        "source_session_lock_acquired": True, "disposable_world_copied": True,
+        "world_data_uploaded": False})
+    sample_resources("integrated_world_prepared", force=True)
 
 def report(path):
     data = json.loads(path.read_text())
@@ -156,10 +220,25 @@ try:
             time.sleep(1)
         report(ready)
         sample_resources("server_ready", force=True)
+        if fullpack:
+            # SmokeMod requests native server shutdown after the bootstrap checks.
+            # Require its clean exit and a drained process group before any copy.
+            shutdown_deadline = min(suite_deadline, time.monotonic() + 90)
+            while server.poll() is None and time.monotonic() < shutdown_deadline:
+                sample_resources("dedicated_bootstrap_shutdown")
+                time.sleep(1)
+            bootstrap_code = server.poll()
+            gone = stop(server, "dedicated_bootstrap_before_client")
+            if bootstrap_code != 0 or not gone:
+                raise RuntimeError("Dedicated bootstrap did not exit cleanly with its process group drained")
+            server = None
+            prepare_integrated_world()
         phases = ["fullpack-cold", "fullpack-warm"] if fullpack else ["cold", "warm", "coexistence"]
         for phase in phases:
             if phase == "coexistence":
                 coexistence_inputs()
+            if fullpack and list(client_dir.glob(f"smoke-progress-seed-{phase}-*.json")):
+                raise RuntimeError(f"Refusing stale seed evidence for {phase}")
             destination = client_dir / f"smoke-client-{phase}.json"
             with (out / f"client-{phase}-process.log").open("w") as client_log:
                 client = subprocess.Popen(["./gradlew", "--no-daemon", gradle_heap, *gradle_bounds, f"-Psmoke_phase={phase}", "runSmokeClient"], stdout=client_log, stderr=subprocess.STDOUT, start_new_session=True)
@@ -172,16 +251,31 @@ try:
                         time.sleep(1)
                     code = client.returncode
                 except subprocess.TimeoutExpired:
-                    stop(client)
+                    stop(client, phase + "_timeout")
                     raise RuntimeError(f"Client {phase} timed out; see CI client log")
                 if not destination.exists():
                     raise RuntimeError(f"Client {phase} exited {code} without a verification report")
                 report(destination)
+                if fullpack:
+                    report(client_dir / f"smoke-integrated-server-{phase}.json")
+                    seeds = sorted(client_dir.glob(f"smoke-progress-seed-{phase}-*.json"))
+                    if not seeds:
+                        raise RuntimeError(f"No current-phase native seed/connection evidence for {phase}")
+                    for seed in seeds:
+                        native = report(seed)
+                        if native.get("phase") != phase or native.get("memory_connection") is not True or native.get("logical_server_is_dedicated") is not False:
+                            raise RuntimeError(f"Native seed did not verify the actual integrated connection for {phase}")
                 if code:
                     raise RuntimeError(f"Client {phase} did not exit cleanly: {code}")
+                if fullpack and not stop(client, phase + "_completed"):
+                    raise RuntimeError(f"Client {phase} left a surviving process group")
                 client = None
                 sample_resources(phase + "_complete", force=True)
 finally:
-    stop(client)
-    stop(server)
-    sample_resources("after_cleanup", force=True)
+    try:
+        stop(client, "final_client_cleanup")
+    finally:
+        try:
+            stop(server, "final_server_cleanup")
+        finally:
+            sample_resources("after_cleanup", force=True)

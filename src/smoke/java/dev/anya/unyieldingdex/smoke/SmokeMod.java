@@ -21,7 +21,9 @@ import java.util.Map;
 import java.util.Set;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.tags.TagKey;
+import net.minecraft.world.level.storage.LevelResource;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
@@ -34,20 +36,33 @@ import net.neoforged.neoforge.server.ServerLifecycleHooks;
 @Mod(SmokeMod.ID)
 public final class SmokeMod {
     public static final String ID = "unyieldingdex_smoke";
+    private static final String INTEGRATED_WORLD = "unyielding-dex-ci";
 
     public SmokeMod(IEventBus modBus) {
         NeoForge.EVENT_BUS.addListener(this::serverStarted);
     }
 
     private void serverStarted(ServerStartedEvent event) {
-        if (FMLEnvironment.dist != Dist.DEDICATED_SERVER) return;
+        boolean integrated = integratedFixtureRequested();
+        if (FMLEnvironment.dist != Dist.DEDICATED_SERVER && !integrated) return;
         Map<String, Object> report = new LinkedHashMap<>();
         List<Map<String, Object>> checks = new ArrayList<>();
         boolean fullpack = Boolean.getBoolean("unyieldingdex.smoke.fullpack");
-        report.put("fixture", fullpack ? "unyielding-derived-pack-dedicated-server" : "dedicated-server-real-cobblemon");
-        report.put("scope", fullpack
+        report.put("fixture", integrated ? "unyielding-derived-pack-integrated-server"
+            : fullpack ? "unyielding-derived-pack-dedicated-server" : "dedicated-server-real-cobblemon");
+        report.put("scope", integrated
+            ? "Native logical-server data in the explicitly flagged disposable integrated world. The physical client mod set is verified by the matching client report; this is not a dedicated mod-set, remote handshake or dedicated-server linkage check."
+            : fullpack
             ? "Prepared Unyielding-derived dedicated fixture; exact exclusions and substitutions remain in its SHA-identified provenance. Complete full-pack parity is not asserted."
             : "Baseline Cobblemon dedicated server plus one original synthetic data fixture.");
+        if (integrated) {
+            report.put("phase", integratedPhase());
+            report.put("physical_distribution", FMLEnvironment.dist.name());
+            report.put("logical_server_is_dedicated", event.getServer().isDedicatedServer());
+            report.put("world_root_basename", worldRootBasename(event.getServer()));
+            report.put("client_activation_report", "smoke-client-" + integratedPhase() + ".json");
+            report.put("network_scope", "This startup report has no player connection yet. The phase-specific native seed report verifies the real in-memory connection, and the client fixture exercises the ordinary serialized payload handlers.");
+        }
         report.put("time", Instant.now().toString());
         report.put("checks", checks);
         report.put("jvm_heap_at_server_ready_bytes", Map.of(
@@ -56,16 +71,22 @@ public final class SmokeMod {
             "free_in_committed", Runtime.getRuntime().freeMemory()));
         long started = System.nanoTime();
         try {
-            if (fullpack) {
+            if (integrated) {
+                check(checks, "authorized-disposable-integrated-world", isIntegratedFixtureServer(event.getServer()),
+                    "Requires the explicit fullpack, client and integrated fixture flags, a supported phase, a non-dedicated server and normalized world-root basename " + INTEGRATED_WORLD);
+                if (!isIntegratedFixtureServer(event.getServer())) return;
+            } else if (fullpack) {
                 long gateStart = System.nanoTime();
                 var provenance = FullpackProvenance.load();
                 boolean verified = provenance.verifyMods("server", report, checks);
                 report.put("fullpack_activation_gate_ms", (System.nanoTime() - gateStart) / 1_000_000.0);
                 if (!verified) return;
+            }
+            if (fullpack) {
                 report.put("active_server_data_pack_stack", event.getServer().getResourceManager().listPacks()
                     .map(pack -> pack.packId()).toList());
             }
-            runChecks(report, checks);
+            runChecks(report, checks, !integrated);
         } catch (Throwable failure) {
             report.put("failure", failure.getClass().getName() + ": " + failure.getMessage());
             check(checks, "uncaught-fixture-error", false, failure.toString());
@@ -73,11 +94,14 @@ public final class SmokeMod {
         } finally {
             report.put("elapsed_ms", (System.nanoTime() - started) / 1_000_000.0);
             report.put("passed", !checks.isEmpty() && checks.stream().allMatch(row -> Boolean.TRUE.equals(row.get("passed"))));
-            boolean keepAlive = Boolean.getBoolean("unyieldingdex.smoke.keepAlive") && Boolean.TRUE.equals(report.get("passed"));
+            // Never halt an integrated world from this startup callback. The client fixture
+            // needs the server for its actual interaction, and owns the eventual shutdown.
+            boolean keepAlive = integrated || (Boolean.getBoolean("unyieldingdex.smoke.keepAlive") && Boolean.TRUE.equals(report.get("passed")));
             report.put("keep_alive_for_client_fixture", keepAlive);
             try {
-                Files.writeString(Path.of("smoke-server.json"), new GsonBuilder().setPrettyPrinting().create().toJson(report));
-                System.out.println("UNYIELDING_DEX_SERVER_SMOKE " + report.get("passed"));
+                String filename = integrated ? "smoke-integrated-server-" + integratedPhase() + ".json" : "smoke-server.json";
+                Files.writeString(Path.of(filename), new GsonBuilder().setPrettyPrinting().create().toJson(report));
+                System.out.println((integrated ? "UNYIELDING_DEX_INTEGRATED_SERVER_SMOKE " : "UNYIELDING_DEX_SERVER_SMOKE ") + report.get("passed"));
             } catch (Exception writeFailure) {
                 writeFailure.printStackTrace();
             }
@@ -86,7 +110,32 @@ public final class SmokeMod {
         }
     }
 
-    private static void runChecks(Map<String, Object> report, List<Map<String, Object>> checks) {
+    static boolean integratedFixtureRequested() {
+        return FMLEnvironment.dist == Dist.CLIENT
+            && Boolean.getBoolean("unyieldingdex.smoke.fullpack")
+            && Boolean.getBoolean("unyieldingdex.smoke.client")
+            && Boolean.getBoolean("unyieldingdex.smoke.integrated");
+    }
+
+    static boolean isIntegratedFixtureServer(MinecraftServer server) {
+        return integratedFixtureRequested() && !server.isDedicatedServer()
+            && !integratedPhase().equals("invalid") && worldRootBasename(server).equals(INTEGRATED_WORLD);
+    }
+
+    static String integratedPhase() {
+        return switch (System.getProperty("unyieldingdex.smoke.phase", "")) {
+            case "fullpack-cold" -> "fullpack-cold";
+            case "fullpack-warm" -> "fullpack-warm";
+            default -> "invalid";
+        };
+    }
+
+    private static String worldRootBasename(MinecraftServer server) {
+        Path root = server.getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize();
+        return root.getFileName() == null ? "" : root.getFileName().toString();
+    }
+
+    private static void runChecks(Map<String, Object> report, List<Map<String, Object>> checks, boolean dedicated) {
         long catalogStart = System.nanoTime();
         List<DexData.SpeciesEntry> catalog = CobblemonData.catalog();
         report.put("catalog_ms", (System.nanoTime() - catalogStart) / 1_000_000.0);
@@ -189,8 +238,13 @@ public final class SmokeMod {
             "Explicit invalidation safely reconstructs the live index");
         check(checks, "unknown-species-is-unknown", CobblemonData.serverSpawnReport("unyieldingdex:not_a_species").source()
             == DexData.Source.UNKNOWN, "Absent data is not reported as a zero-chance species");
-        check(checks, "dedicated-server-linkage", true,
-            "Catalog, form, live spawn and biome paths executed without client/render linkage errors");
+        if (dedicated) {
+            check(checks, "dedicated-server-linkage", true,
+                "Catalog, form, live spawn and biome paths executed without client/render linkage errors");
+        } else {
+            check(checks, "integrated-native-data-paths", true,
+                "Catalog, form, live spawn and biome paths executed on the logical server inside the physical client; dedicated linkage is not assessed by this check");
+        }
     }
 
     private static boolean matches(PokemonProperties properties, String species) {
