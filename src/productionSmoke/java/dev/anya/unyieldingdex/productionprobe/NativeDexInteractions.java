@@ -30,6 +30,9 @@ final class NativeDexInteractions {
     private final List<Map<String, Object>> actions = new ArrayList<>();
     private final List<Map<String, Object>> wheelEvents = new ArrayList<>();
     private final boolean coldProfile = ProductionProbe.coldGui3Profile();
+    private final boolean worldProfile = ProductionProbe.worldVisibilityProfile();
+    private Object visibilityLevel, visibilityConnection;
+    private long visibilityWorldTick;
     private int scaleIndex, step, requestSequence, pendingId, resizeTicks;
     private boolean acknowledged, compactResizing;
     private long requestStarted, acknowledgedAt;
@@ -52,10 +55,16 @@ final class NativeDexInteractions {
             report.put("probe_gui_scale_mutations", 0);
             report.put("probe_window_resizes", 0);
         }
+        if (worldProfile) {
+            report.put("profile", "world-visibility");
+            report.put("scope", "Focused exact packaged UI candidate: native search/row/Next/list-wheel hits at GUI2 and compact GUI3, compact detail scrolling and native Close. Original framebuffers show the actual joined world around and through Dex. No cache fault, reload, restart or previous full input matrix is repeated.");
+            report.put("fixture_size_change", "One synthetic in-session GUI3/960x720 fixture resize; all Dex input comes from real XTest events. These settings are not claimed to be Anya's preferences.");
+        }
         evidence.report.put("native_ui_interactions", report);
     }
 
     boolean poll(Minecraft minecraft) throws Exception {
+        if (worldProfile) return pollWorldVisibility(minecraft);
         if (coldProfile) return pollColdProfile(minecraft);
         String phase = scaleIndex == 0 ? "gui2" : "compact-gui3";
         report.put("current_phase", phase);
@@ -202,6 +211,131 @@ final class NativeDexInteractions {
         return false;
     }
 
+    private boolean pollWorldVisibility(Minecraft minecraft) throws Exception {
+        String phase = phase();
+        report.put("current_phase", phase); report.put("step", step);
+        if (visibilityLevel == null) {
+            visibilityLevel = minecraft.level; visibilityConnection = minecraft.getConnection();
+            visibilityWorldTick = minecraft.level.getGameTime();
+        }
+        if (compactResizing) {
+            if (++resizeTicks < 20 || minecraft.getOverlay() != null) return false;
+            evidence.require("world-visibility-actual-compact-window", minecraft.getWindow().getWidth() == 960
+                && minecraft.getWindow().getHeight() == 720 && minecraft.getWindow().getGuiScale() == 3,
+                window(minecraft));
+            compactResizing = false;
+        }
+        if (step == 8 && pendingId > 0) {
+            if (!input(minecraft, "close", "click", () -> target(button(screen(minecraft), "Close")), "", 0, false)) return false;
+            evidence.require("world-visibility-native-close-same-world", minecraft.screen == null
+                && minecraft.level == visibilityLevel && minecraft.getConnection() == visibilityConnection,
+                "Actual mouse Close returned to the same active TCP world and connection");
+            evidence.require("world-continued-ticking-behind-dex", minecraft.level.getGameTime() > visibilityWorldTick,
+                Map.of("first_tick", visibilityWorldTick, "final_tick", minecraft.level.getGameTime()));
+            if (!capture.take("world-visibility-returned-world", "Actual native Close after the compact scenario; the same joined world is visible with Dex closed")) return false;
+            evidence.require("focused-world-visibility-native-input-count", actions.size() == 13, actions.size());
+            report.put("status", "passed"); report.put("completed_native_inputs", actions.size());
+            report.put("pixel_review", "Original normal/compact model, roster, detail-scroll and closed-world PNGs require visual inspection; geometry and input state alone do not establish visible world pixels.");
+            return true;
+        }
+        DexScreen screen = screen(minecraft);
+        switch (step) {
+            case 0 -> {
+                if (!input(minecraft, "search-clear", "text", () -> target(search(screen)), "", 0, false)) return false;
+                evidence.require(phase + "-native-search-clear", search(screen).getValue().isEmpty()
+                    && screen.getFocused() == search(screen), "Actual field hit and native Ctrl+A/Backspace cleared Search");
+                firstRows = rowNames(screen);
+                evidence.require(phase + "-visible-roster", firstRows.size() >= 2 && firstRows.size() <= 12, firstRows);
+                layout(minecraft, phase); visibilityLayout(minecraft, phase);
+                if (!capture.take("world-visibility-" + phase + "-roster", "Exact packaged Dex with full visible page, retained FancyMenu and actual joined world; native search hit/clear, original " + phase + " framebuffer")) return false;
+                advance();
+            }
+            case 1 -> {
+                if (!input(minecraft, "select-second-row", "click", () -> {
+                    AbstractButton row = rows(screen).get(1);
+                    expectedSelection = ((DexData.SpeciesEntry) field(row, "entry")).id();
+                    return target(row);
+                }, "", 0, false)) return false;
+                evidence.require(phase + "-native-row-hit", selected(screen).id().equals(expectedSelection),
+                    Map.of("expected_species", expectedSelection, "observed_species", selected(screen).id()));
+                advance();
+            }
+            case 2 -> {
+                if (!input(minecraft, "next-page", "click", () -> target(button(screen, "Next ›")), "", 0, false)) return false;
+                evidence.require(phase + "-native-next-hit", integer(screen, "page") == 1
+                    && !rowNames(screen).getFirst().equals(firstRows.getFirst()), rowNames(screen));
+                advance();
+            }
+            case 3 -> {
+                if (!input(minecraft, "list-wheel-up", "scroll", () -> target(rows(screen).getFirst()), "", 1, false)) return false;
+                evidence.require(phase + "-native-list-wheel", integer(screen, "page") == 0
+                    && rowNames(screen).equals(firstRows), "Actual list wheel restored the first page at the observed layout coordinates");
+                advance();
+            }
+            case 4 -> {
+                if (!input(minecraft, "search-bulbasaur", "text", () -> target(search(screen)), "bulbasaur", 0, false)) return false;
+                evidence.require(phase + "-native-search-typing", search(screen).getValue().equals("bulbasaur")
+                    && rows(screen).size() == 1 && selected(screen).id().equals("cobblemon:bulbasaur"), rowNames(screen));
+                advance();
+            }
+            case 5 -> {
+                var species = selected(screen); var form = species.forms().getFirst();
+                var request = new PortraitRequest(species.id(), form.name(), form.aspects(), false);
+                var service = ClientRuntime.portraits(); var body = ClientData.report(species.id());
+                if (service.status(request) == PortraitService.Status.MISSING) throw new IllegalStateException("Actual Bulbasaur artwork missing");
+                if (service.status(request) != PortraitService.Status.READY || !List.of("OK", "HIDDEN").contains(body.status())) return false;
+                evidence.require(phase + "-actual-model-ready", service.metrics().rendered() > 0,
+                    "Actual installed model READY in the live Dex; no cache recovery/invalidation matrix repeated");
+                report.put(phase + "_model", Map.of("species", species.id(), "form", form.name(), "shiny", false,
+                    "status", service.status(request).name(), "metrics", service.metrics(),
+                    "spawn_status", body.status(), "spawn_note", body.note()));
+                layout(minecraft, phase); visibilityLayout(minecraft, phase);
+                if (!capture.take("world-visibility-" + phase + "-model", "Actual native search result and rendered Bulbasaur with local translucent panels over the joined world; native controls and retained header inset at " + phase)) return false;
+                advance();
+            }
+            case 6 -> {
+                if (scaleIndex == 0) {
+                    scaleIndex = 1; step = 0; pendingId = 0; acknowledged = false;
+                    minecraft.options.guiScale().set(3);
+                    GLFW.glfwSetWindowSize(minecraft.getWindow().getWindow(), 960, 720);
+                    minecraft.resizeDisplay(); compactResizing = true; resizeTicks = 0;
+                    return false;
+                }
+                evidence.require("world-compact-detail-overflow", maxScroll(screen) > 0,
+                    Map.of("lines", lines(screen).size(), "maximum_scroll", maxScroll(screen)));
+                if (!input(minecraft, "details-wheel-down", "scroll", () -> detailTarget(screen), "", -1, false)) return false;
+                int offset = integer(screen, "detailScroll");
+                evidence.require("world-compact-native-detail-scroll", offset > 0 && offset <= maxScroll(screen)
+                    && integer(screen, "page") == 0, Map.of("offset", offset, "first_visible_line", plain(lines(screen).get(offset))));
+                if (!capture.take("world-visibility-compact-details-scrolled", "Actual wheel moved the compact detail text while the species page stayed unchanged; original joined-world visibility and native controls")) return false;
+                advance();
+            }
+            case 7 -> {
+                if (!input(minecraft, "details-wheel-up", "scroll", () -> detailTarget(screen), "", 1, false)) return false;
+                evidence.require("world-compact-native-detail-return", integer(screen, "detailScroll") == 0
+                    && integer(screen, "page") == 0, "Actual reverse wheel restored detail top without paging");
+                advance();
+            }
+            case 8 -> input(minecraft, "close", "click", () -> target(button(screen, "Close")), "", 0, false);
+            default -> throw new IllegalStateException("Unknown focused world-visibility step " + step);
+        }
+        return false;
+    }
+
+    private void visibilityLayout(Minecraft minecraft, String phase) {
+        DexScreen screen = screen(minecraft);
+        int left = integer(screen, "contentX"), width = integer(screen, "contentWidth");
+        int right = integer(screen, "contentRight"), alpha = integer(screen, "PANEL") >>> 24;
+        var bounds = Map.of("content_left", left, "content_right", right, "content_width", width,
+            "clear_side_margin_each", left + 10, "local_panel_alpha_of_255", alpha,
+            "logical_canvas_width", screen.width, "no_world_pause", !screen.isPauseScreen());
+        report.put(phase + "_world_layout", bounds);
+        evidence.require(phase + "-bounded-centered-content", width == Math.min(screen.width, 480)
+            && left == (screen.width - width) / 2 && right == left + width, bounds);
+        evidence.require(phase + "-local-translucent-panels", alpha == 176 && !screen.isPauseScreen()
+            && minecraft.level == visibilityLevel && minecraft.getConnection() == visibilityConnection, bounds);
+    }
+
     private boolean pollColdProfile(Minecraft minecraft) throws Exception {
         report.put("current_phase", phase());
         report.put("step", step);
@@ -321,7 +455,7 @@ final class NativeDexInteractions {
         int header = integer(screen, "headerY"), detailTop = integer(screen, "detailTop");
         var layout = new LinkedHashMap<String, Object>();
         layout.put("window", window(minecraft));
-        layout.put("header", Map.of("logical_x", 12, "logical_y", header, "physical_y", header * scale,
+        layout.put("header", Map.of("logical_x", worldProfile ? integer(screen, "contentX") + 12 : 12, "logical_y", header, "physical_y", header * scale,
             "logical_width", minecraft.font.width(screen.getTitle()), "logical_height", minecraft.font.lineHeight,
             "reserved_top_physical_pixels", 48));
         layout.put("detail_viewport", Map.of("top", detailTop, "bottom", screen.height - 36,
@@ -360,7 +494,7 @@ final class NativeDexInteractions {
     private static Map<String, Object> detailTarget(DexScreen screen) {
         int x = integer(screen, "detailX"), y = integer(screen, "detailTop");
         return Map.of("label", "actual details viewport", "x", x + 2, "y", y + 1,
-            "width", screen.width - x - 18, "height", screen.height - 38 - y);
+            "width", integer(screen, "detailWidth") - 6, "height", screen.height - 38 - y);
     }
     private static DexScreen screen(Minecraft minecraft) {
         if (!(minecraft.screen instanceof DexScreen result) || minecraft.getOverlay() != null)

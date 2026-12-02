@@ -33,6 +33,14 @@ public final class ProductionProbe {
         return "cold-gui3".equals(System.getProperty(PREFIX + "profile", "native-ui"));
     }
 
+    public static boolean worldVisibilityProfile() {
+        return "world-visibility".equals(System.getProperty(PREFIX + "profile", "native-ui"));
+    }
+
+    public static boolean nativeKeyObservationProfile() {
+        return cacheRecoveryProfile() || worldVisibilityProfile();
+    }
+
     public static boolean cacheRecoveryProfile() {
         return "cache-recovery".equals(System.getProperty(PREFIX + "profile", "native-ui"));
     }

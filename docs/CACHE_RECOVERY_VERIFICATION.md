@@ -109,3 +109,31 @@ Other previously passing profiles keep their existing input sequence.
 The product JAR, approved fixture and recovery assertions are unchanged. The
 continuation retains this complete failed attempt as well as the passing
 history; its own outcome is established only by its completed reports/captures.
+
+
+## Passing recovery: Run 30
+
+[Run 30](https://github.com/WeepingAngeIs/zUnyielding-Dex/actions/runs/46939213391)
+at `8f160cd26af0cf750e0490950a64bf7fb9a53d72` passed with the unchanged exact
+test.2 JAR above. All 78 client records and 15 headless server checks passed.
+The real installed client detected the single simulated checksum-byte fault,
+regenerated and wrote exactly one portrait, and reused two disk entries. Both
+other cache files stayed byte-identical; no full-roster render occurred. The
+resource generation advanced once, and the approved pack selection and original
+TCP connection were preserved through native Close, F3+T, Ctrl+J and Close.
+
+The before/restored originals show actual native portraits and the retained
+header inset. The loading PNG catches the first transition with the world still
+visible; it is not a fully painted loading-overlay screenshot. Native key and
+overlay/generation records independently establish the reload. The fault itself
+is explicitly simulated; its receipt and counters are data evidence.
+
+Artifact `15639607556` has 38 current originals, 377 total originals, 726 indexed
+payloads and no collection errors. All 654 prior Run29 archive members are
+retained byte-for-byte. ZIP: 115,645,911 bytes, SHA-256
+`5f84e18c3cdfc8d5be02f437e2f78c0074bac0451545863ebe3a34811103f3a2`.
+
+The [world-visibility continuation](WORLD_VISIBILITY_VERIFICATION.md) preserves
+this result at its original test.2/run/commit scope. It changes only Dex layout
+and backing plus version metadata, requiring a hosted byte-level comparison of
+every other product entry rather than repeating this recovery case.

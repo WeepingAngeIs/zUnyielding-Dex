@@ -24,9 +24,9 @@ final class NativeKeyObservations {
     private NativeKeyObservations() {}
 
     static String begin(ProbeEvidence output, Minecraft minecraft, String id, boolean reload) throws IOException {
-        if (!ProductionProbe.cacheRecoveryProfile() || CHORDS.size() >= 3 || !id.matches("[a-z-]{1,80}")
+        if (!ProductionProbe.nativeKeyObservationProfile() || CHORDS.size() >= 3 || !id.matches("[a-z-]{1,80}")
             || minecraft.screen != null || minecraft.getOverlay() != null || minecraft.level == null)
-            throw new IOException("Native chord observation is outside the bounded recovery-world scope");
+            throw new IOException("Native chord observation is outside the bounded native-entry/recovery world scope");
         evidence = output;
         effect = reload ? "resource-overlay" : "dex-screen";
         current = new LinkedHashMap<>();

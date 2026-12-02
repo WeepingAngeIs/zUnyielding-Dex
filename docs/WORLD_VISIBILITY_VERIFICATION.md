@@ -70,3 +70,18 @@ runner are used. Evidence contains allowlisted original game captures and
 bounded logs/results, without worlds, player records, raw artwork/dependencies,
 private configs or secrets. No local build/game, live/TEST/PC change, installation,
 paid runner, merge, release or repository-visibility change is part of this work.
+
+## Current trigger blocker
+
+The GitHub connector accepted source commits `390529eae6c8ff709577ae66232eef4343faead2`
+and `5148582a66e9206ebf842fab50fe6dd4dc73794e` on the authorized branch, but no
+GitHub Actions run was created for either when checked through the Actions API
+and the public workflow page. The queued external-app check is not an Actions
+build. Its cause is not established. The local CLI can read the public repository
+but has no authenticated push/Actions session; the cloud browser is signed out.
+
+The focused probe and cumulative Run30 evidence collector are prepared. Until
+a hosted test.3 build exists and its exact hash/size/build-run identity is frozen
+throughout the production workflow and separate probe descriptor, the new
+profile refuses to run the older test.2 candidate. No test.3 runtime or visual
+pass is claimed, and no new screenshot substitutes for the preserved originals.

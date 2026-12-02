@@ -91,7 +91,7 @@ public final class ProductionClientProbe {
 
     @SubscribeEvent
     public static void nativeKey(InputEvent.Key event) {
-        if (!ProductionProbe.side("client") || !ProductionProbe.cacheRecoveryProfile() || stage == Stage.DONE) return;
+        if (!ProductionProbe.side("client") || !ProductionProbe.nativeKeyObservationProfile() || stage == Stage.DONE) return;
         try { NativeKeyObservations.observe(Minecraft.getInstance(), event); }
         catch (IOException failure) { stop(false, "Native key observation failed: " + failure.getMessage()); }
     }
@@ -135,7 +135,7 @@ public final class ProductionClientProbe {
             Minecraft minecraft = Minecraft.getInstance();
             if (stage == Stage.STOPPING) { stageTicks++; finishStop(minecraft); return; }
             if (!initialized) initialize(minecraft);
-            if (ProductionProbe.cacheRecoveryProfile()) NativeKeyObservations.poll(minecraft);
+            if (ProductionProbe.nativeKeyObservationProfile()) NativeKeyObservations.poll(minecraft);
             if (ProductionProbe.coldGui3Profile()) {
                 if (minecraft.options.guiScale().get() != 3)
                     throw new IllegalStateException("Saved GUI3 option changed during cold-profile flow; no corrective mutation attempted");
@@ -195,7 +195,7 @@ public final class ProductionClientProbe {
     private static void initialize(Minecraft minecraft) throws Exception {
         evidence.runtimeIdentity();
         String profile = System.getProperty(ProductionProbe.PREFIX + "profile", "native-ui");
-        evidence.require("recognized-production-profile", Set.of("native-ui", "cold-gui3", "cache-recovery").contains(profile), profile);
+        evidence.require("recognized-production-profile", Set.of("native-ui", "cold-gui3", "cache-recovery", "world-visibility").contains(profile), profile);
         if (ProductionProbe.cacheRecoveryProfile()) {
             coverage.put("cache_recovery", "pending one simulated owned checksum fault followed by actual native F3+T and packaged runtime recovery");
             coverage.put("controls", "pending actual mouse Close, native F3+T in the joined world and native Ctrl+J reopening; completed Run27 controls are retained without repeat");
@@ -492,7 +492,7 @@ public final class ProductionClientProbe {
             Map<String, Object> ready = new LinkedHashMap<>(Map.of("schema", 1, "status", "ready", "passed", true,
                 "product_sha256", ProductionProbe.PRODUCT_SHA, "joined_actual_tcp", joined,
                 "overlay_absent", true, "screen_absent", true, "requested_input", "native-x11-ctrl+j", "binding", binding));
-            if (ProductionProbe.cacheRecoveryProfile()) ready.put("native_observation_id",
+            if (ProductionProbe.nativeKeyObservationProfile()) ready.put("native_observation_id",
                 NativeKeyObservations.begin(evidence, minecraft, "initial-entry", false));
             evidence.write("production-client-entry-ready.json", ready);
             entrySignalWritten = true;
@@ -505,7 +505,7 @@ public final class ProductionClientProbe {
         evidence.require("actual-native-key-input-sent", ack.has("events_sent") && ack.get("events_sent").getAsBoolean()
             && ack.has("focus_verified") && ack.get("focus_verified").getAsBoolean(),
             "External XTest helper recorded focus-verified Ctrl+J events; product screen opening is separately observed here");
-        if (ProductionProbe.cacheRecoveryProfile()) evidence.require("native-entry-chord-and-effect-observed",
+        if (ProductionProbe.nativeKeyObservationProfile()) evidence.require("native-entry-chord-and-effect-observed",
             ack.has("client_chord_observation") && ack.getAsJsonObject("client_chord_observation").get("effect_observed").getAsBoolean(),
             ack.get("client_chord_observation"));
         observedEntryNanos = System.nanoTime();
@@ -537,6 +537,16 @@ public final class ProductionClientProbe {
             return;
         }
         if (!nativeUi.poll(minecraft)) return;
+        if (ProductionProbe.worldVisibilityProfile()) {
+            coverage.put("world_visibility", "Original normal/compact roster and model framebuffers, compact detail scrolling and native Close to the same ticking TCP world. Local panel/layout observations support the audit; actual pixels require separate visual review.");
+            coverage.put("controls", "13 focused native actions: Search clear/typing, second-row selection and Next at each size, list wheel at each size, compact detail down/up and Close. No callback substitute or product field writes.");
+            coverage.put("scrolling", "Actual list wheel restored each first page; actual compact detail wheel moved text down and back without changing page");
+            coverage.put("model", "Actual normal Bulbasaur model READY at both sizes in the exact packaged candidate; no repeat cache matrix");
+            coverage.put("header_occlusion", "Existing physical48-pixel FancyMenu inset retained at both actual sizes; original pixels require visual review");
+            coverage.put("cache_recovery", "Not rerun: passing Run30/test.2 originals and records retained with original scope; hosted JAR comparison requires all non-UI entries unchanged in test.3");
+            enter(Stage.FINISH);
+            return;
+        }
         if (ProductionProbe.coldGui3Profile()) {
             coverage.put("controls", "First native search hit/typing at the saved GUI3 startup scale independently produced Bulbasaur; actual Close returned to the same joined world. Run27's broader input matrix is retained, not repeated.");
             coverage.put("scrolling", "not repeated; passing actual wheel evidence remains attributed to Run27");
@@ -560,7 +570,9 @@ public final class ProductionClientProbe {
         evidence.report.put("matching_server_connection", server);
         evidence.require("server-independently-observed-client-join", server.has("passed") && server.get("passed").getAsBoolean(),
             "Separate dedicated process reports native TCP login and negotiated Dex reply channel");
-        evidence.report.put("gui_scope", ProductionProbe.cacheRecoveryProfile()
+        evidence.report.put("gui_scope", ProductionProbe.worldVisibilityProfile()
+            ? "Focused world-visibility candidate at normal1024x768/GUI2 and one synthetic in-session compact960x720/GUI3 resize. All Dex actions are native inputs. Not an Anya settings claim or a repeated cold/cache matrix."
+            : ProductionProbe.cacheRecoveryProfile()
             ? "Saved GUI3 in the approved derived fixture, focused on one corrupted-cache recovery through native F3+T. Actual dimensions are attached to originals; previous GUI2/compact/profile results are retained, not rerun as matrices."
             : ProductionProbe.coldGui3Profile()
             ? "GUI3 saved before cold client launch, with actual dimensions/scales recorded at loading, title, joined world and first Dex opening. No runtime scale/window correction. Not Anya's ordinary-setting confirmation, and not a repeat of Run27's GUI2/compact input matrix."
@@ -696,7 +708,7 @@ public final class ProductionClientProbe {
         try {
             ensureEvidence();
             Minecraft minecraft = Minecraft.getInstance();
-            if (ProductionProbe.cacheRecoveryProfile()) NativeKeyObservations.poll(minecraft);
+            if (ProductionProbe.nativeKeyObservationProfile()) NativeKeyObservations.poll(minecraft);
             if (cacheRecovery != null) cacheRecovery.observeFrame(minecraft);
             if (stage == Stage.COLD_TITLE && minecraft.getOverlay() != null && startupOverlayCaptures < 2
                 && pendingCapture == null && System.nanoTime() - lastOverlayCapture > 1_000_000_000L) {

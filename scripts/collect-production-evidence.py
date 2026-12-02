@@ -176,15 +176,51 @@ PRODUCTION_ATTEMPTS = (
      "capture_classification": "historical Run29 startup/join and actual world at native-entry timeout; no recovery image",
      "capture_scope": "Original Run29 early/later loading, native prompts, settled title, onboarding and joined-world frames. production-stopped-current-screen.png shows the actual world at the WAIT_ENTRY timeout, not a Dex/reload/recovery pass. Its15 passing dedicated-server checks are headless with no screenshot.",
      "provider_scope": "Run29 verified actual drippy_early_window and its exact original JAR, both Drippy artifacts and FancyMenu, exact packaged test.2 origins and real production TCP join. These passing prerequisites do not imply successful Dex input or cache recovery."},
+    {'run': 'https://github.com/WeepingAngeIs/zUnyielding-Dex/actions/runs/46939213391',
+     'commit': '8f160cd26af0cf750e0490950a64bf7fb9a53d72',
+     'artifact_id': 15639607556,
+     'zip_sha256': '5f84e18c3cdfc8d5be02f437e2f78c0074bac0451545863ebe3a34811103f3a2',
+     'metadata': {'EVIDENCE.json': (1381690, 'bb656c1ee555205a44ea0ec5fc998a284afcfe81fd2313b9f6b8b0d25dec89c0'),
+                  'README.md': (37569, '7be17dadb09bcbfdd78cb4f650d9f4fe85e606a0065408c3fa05df108caa07a5')},
+     'current_files': 72,
+     'current_captures': 38,
+     'total_files': 726,
+     'inherited_directories': ['attempts/run-46810199229',
+                               'attempts/run-46811191590',
+                               'attempts/run-46812604678',
+                               'attempts/run-46816056820',
+                               'attempts/run-46818320133',
+                               'attempts/run-46820798124',
+                               'attempts/run-46833114149',
+                               'attempts/run-46833848650',
+                               'attempts/run-46835880181',
+                               'attempts/run-46848288227',
+                               'attempts/run-46935269105'],
+     'runtime_outcome': 'success',
+     'classification': 'historical passing test.2 single-entry cache recovery through native F3+T',
+     'scope': 'Passing Run30 exact test.2 installed-release client and TCP server. One clearly simulated owned checksum-byte '
+              'fault was detected by the actual cache after native Close, F3+T and Ctrl+J: exactly one regeneration/write, two '
+              'disk hits, two untouched cache files unchanged. All78 client records and15 headless server checks passed. No '
+              'full-roster or changed-asset/restart/map matrix repeated. This remains test.2 evidence; test.3 retains '
+              'byte-identical non-UI entries under a separate hosted archive comparison.',
+     'capture_classification': 'historical passing Run30 actual before/after recovery originals, separate from the simulated '
+                               'disk fault',
+     'capture_scope': 'All38 original Run30 frames retain the exact test.2/run/commit. Before/restored show actual native '
+                      'models and the preserved FancyMenu header inset. The loading capture is a first transition with the '
+                      'world still visible, not a fully painted resource overlay; native key/overlay-generation records '
+                      'establish reload. The full-screen dark Dex backing in these originals is the reason for the subsequent '
+                      'world-visibility UI-only change. Headless server checks have no screenshot.',
+     'provider_scope': 'Run30 independently verified actual drippy_early_window and exact early JAR, both Drippy '
+                       'artifacts/FancyMenu, exact packaged test.2 origins, production entrypoints and actual TCP join.'},
 )
 JAR = {"file": "unyielding-dex-0.1.0-test.2.jar", "bytes": 134172,
        "sha256": "c81115a98003e2ac7b29468e9bc61d3de57500bb56d440f7fb3a50aefb509c7f"}
 SOURCE_COMMIT = "811bb8fa8eb2263771fe855a653786f9ec882b5f"
 MAX_FILE_BYTES = 32 * 1024 * 1024
-# Run29 already contains220.1MB of unchanged history. Keep that complete batch
-# plus this focused recovery attempt within a fixed256MiB budget; per-file bounds
-# and strict payload/privacy allowlists remain unchanged.
-MAX_TOTAL_BYTES = 256 * 1024 * 1024
+# Run30 already contains241.6MB of unchanged history. Preserve the complete batch
+# plus the focused world-visibility attempt within a fixed320MiB bound; per-file
+# limits and strict payload/privacy allowlists remain unchanged.
+MAX_TOTAL_BYTES = 320 * 1024 * 1024
 SECRET_MARKERS = re.compile(rb"(?:github_pat_[A-Za-z0-9_]{30,}|gh[pousr]_[A-Za-z0-9]{30,}|-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----|Authorization:\s*Bearer\s+[^\s]{20,})", re.IGNORECASE)
 
 
