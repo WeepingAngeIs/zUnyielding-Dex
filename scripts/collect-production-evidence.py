@@ -52,6 +52,19 @@ PRODUCTION_ATTEMPTS = (
      "scope": "Failed second installed-release attempt. The loader could not find drippy_early_window and used its dummy-provider path; window creation then failed with GLXBadFBConfig. No new screenshot exists. The client probe, settled title, Dex and dedicated-server join were not reached. The retained Run18 images remain Run18 evidence only.",
      "capture_scope": "No current original capture was produced by Run19.",
      "provider_scope": "Run19 loader logs explicitly report a missing Drippy provider; the crash stack identifies ImmediateWindowHandler$DummyProvider. No successful Drippy initialization is claimed."},
+    {"run": f"https://github.com/{REPOSITORY}/actions/runs/46812604678",
+     "commit": "32620bcdf5f3725e667ddf974cadeb3be61bae83", "artifact_id": 15571239426,
+     "zip_sha256": "8c6bad7d912ffd76e9b190e8c60c8a703c6a8938ad5f093e83de4edba7b0d4e1",
+     "metadata": {
+         "EVIDENCE.json": (256517, "04aa0fe19d8df75cfb7b198ca902990da43b9f35ae13d5edff9f535e04c631f0"),
+         "README.md": (15902, "e523f403e3c8196ff1901426bb12dab5cb0b22fc066a62a005bdab1490e40729"),
+     },
+     "current_files": 41, "current_captures": 27, "total_files": 166,
+     "inherited_directories": ["attempts/run-46810199229", "attempts/run-46811191590"],
+     "scope": "Incomplete third installed-release attempt. Actual production flags, eight product class origins and the exact Drippy provider instance/JAR were verified; 23 startup checks passed. Twenty-four original native-window captures, two later Drippy overlay framebuffers and the actual Xaero GuiUpdateAll stop screen with a visible FancyMenu welcome modal are retained. The cold-title deadline expired with those prompts present; no settled-title capture gate, Dex entry/header/controls/model or dedicated-server join passed.",
+     "capture_classification": "historical incomplete production startup: original early/later loading and blocking Xaero/FancyMenu prompts; not a passing Dex or joined-server result",
+     "capture_scope": "Original Run20 game-window/framebuffer evidence with its exact scenario and dimensions. Runtime product identity and Drippy provider origin were verified, but the attempt stopped with Xaero's update screen and FancyMenu's welcome modal present before a passing settled-title milestone, Dex or joined server.",
+     "provider_scope": "Run20 read the actual drippy_early_window provider instance, exact DrippyEarlyWindowProvider class and physical early-module JAR: 133978 bytes, SHA-256 7ea6fd30ccb87a6532c66af5472e7d8dccd1d66da944081fda8050701e232870. This verified startup identity does not imply later title/Dex/join completion."},
 )
 JAR = {"file": "unyielding-dex-0.1.0-test.1.jar", "bytes": 133738,
        "sha256": "5c0e8a64c011447171cb7758726040e1a27b4472eb61559fd511518e492f3e2f"}
@@ -275,7 +288,7 @@ def main():
                 captures.append({**original, **copied_file, "reused": True,
                     "run": definition["run"], "commit": definition["commit"],
                     "report": (prefix / safe_relative(original["report"])).as_posix(),
-                    "classification": "historical failed production attempt: early native window only; not a passing Dex/client/server result",
+                    "classification": definition.get("capture_classification", "historical failed production attempt: early native window only; not a passing Dex/client/server result"),
                     "provider_identity": definition["provider_scope"],
                     "scope": definition["capture_scope"]})
             for retained in inherited:

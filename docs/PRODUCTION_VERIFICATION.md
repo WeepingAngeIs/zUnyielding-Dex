@@ -188,6 +188,7 @@ the following separated scopes:
 | `historical/run-46550701621/` | All 91 original files from the completed Run17 artifact, byte-for-byte, including its 45 images and original nested Run6/Run16 attributions. **Historical development-launcher evidence, not new production proof.** |
 | `attempts/run-46810199229/` | The failed first installed-release attempt: its 17 new payloads, four original early-window captures included, plus two unchanged source metadata files. The nested Run17 copy is not duplicated. |
 | `attempts/run-46811191590/` | The failed second installed-release attempt: its 13 new log/report payloads plus two unchanged source metadata files. **No new screenshot was produced.** |
+| `attempts/run-46812604678/` | The incomplete third installed-release attempt: 41 new payloads, including 27 original captures, plus two unchanged source metadata files. Actual packaged product/provider identity passed; the Xaero update prompt blocked the settled-title milestone. |
 
 The early capture helper uses `XGetImage` on the game-owned window itself; it
 never captures the root display/desktop. It uses bounded original pixel dimensions
@@ -319,6 +320,101 @@ complete source metadata. This preserves the batch history using one previous
 production-artifact download, without repeated nested copies or an additional
 download step for each failed attempt.
 
+### Retained incomplete installed-release attempt: Run20
+
+[Run 46812604678](https://github.com/WeepingAngeIs/zUnyielding-Dex/actions/runs/46812604678),
+verification commit `32620bcdf5f3725e667ddf974cadeb3be61bae83`, reached the actual
+installed client and completed **23 startup checks**. Its runtime reports establish
+`forgeclient`, Minecraft 1.21.1, NeoForge 21.1.249, FML 4.0.44 and Java 21, with
+both production flags true and no production-property override or `MOD_CLASSES`
+environment. All eight inspected product classes resolved to the exact staged
+test JAR and matched its original class-resource bytes.
+
+The actual early provider object was observed as
+`de.keksuccino.drippyloadingscreen.earlywindow.window.DrippyEarlyWindowProvider`,
+name `drippy_early_window`. Its physical module JAR was **133,978 bytes**, SHA-256
+`7ea6fd30ccb87a6532c66af5472e7d8dccd1d66da944081fda8050701e232870`.
+Both Drippy artifacts and FancyMenu passed their retained-byte checks. This is
+actual provider-instance and code-origin evidence, rather than an inference from
+the configuration or a familiar-looking splash.
+
+Run20 retained **27 new original captures**:
+
+- 24 game-owned X11 window PNGs, `early/early-001.png` through
+  `early/early-024.png`, with recorded original timing, dimensions and identity.
+- Two original Minecraft framebuffer PNGs,
+  `runtime/production-later-loader-1.png` and `production-later-loader-2.png`,
+  observed with `de.keksuccino.drippyloadingscreen.neoforge.CustomLoadingOverlay`.
+- `runtime/production-stopped-current-screen.png`, showing the actual blocking
+  `xaero.lib.client.gui.GuiUpdateAll` screen and a large visible FancyMenu welcome
+  modal. The Minecraft loading-overlay field is `none`; that field does not
+  describe FancyMenu's separate popup/modal rendering.
+
+The framebuffer records show an actual **1024 × 768** window, **512 × 384** logical
+canvas, configured GUI scale **2** and actual GUI scale **2.0**. These are observed
+CI settings, not Anya's confirmed ordinary setting. The screen-transition log
+briefly observed `TitleScreen` without an overlay before Xaero's update prompt
+appeared; the required settled-title capture/readiness gate did not complete.
+The original stopped frame shows both Xaero's out-of-date heading and FancyMenu's
+welcome dialog, including its close control. A later continuation must account
+for both visible prompts rather than treating a missing Minecraft loading overlay
+as proof that no modal is present.
+
+The launcher reached its cold-title deadline and stopped after **722.445 seconds**.
+The client probe's final status is **incomplete**, with 23 passed startup checks
+and zero failed startup checks; that partial count is not a completed flow pass.
+`cold_milestone_completed` and `actual_tcp_join_observed` are both false. No
+dedicated-server join, native Ctrl+J Dex entry, Dex header/control/model scenario,
+or narrator/mouse-hit result passed in this run. The actual prompt and partial
+startup results are retained for a later native continuation; the previously
+completed portrait-cache matrix was not repeated.
+
+The exact [artifact 15571239426](https://github.com/WeepingAngeIs/zUnyielding-Dex/actions/runs/46812604678/artifacts/15571239426)
+is **15,630,751 bytes**, SHA-256
+`8c6bad7d912ffd76e9b190e8c60c8a703c6a8938ad5f093e83de4edba7b0d4e1`.
+Its 166 payload records comprise 91 historical Run17 files, 19 Run18 files, 15
+Run19 files and 41 new Run20 files. These exact source metadata pins allow the
+collector to carry the older paths forward unchanged and retain Run20's 41 new
+payloads plus source metadata under `attempts/run-46812604678/`:
+
+| Original metadata | Bytes | SHA-256 |
+| --- | --- | --- |
+| `EVIDENCE.json` | 256,517 | `04aa0fe19d8df75cfb7b198ca902990da43b9f35ae13d5edff9f535e04c631f0` |
+| `README.md` | 15,902 | `e523f403e3c8196ff1901426bb12dab5cb0b22fc066a62a005bdab1490e40729` |
+
+No original source manifest, screenshot or report is rewritten. Every retained
+capture remains attributed to its own run and actual reached scenario; the new
+annotation records both the verified startup identity and the incomplete later
+coverage.
+
+#### Run20 missing artwork and observed memory
+
+Within the original Run20 artifact, `current/build/production/client.log` reports
+missing FancyMenu files `config/fancymenu/assets/adventure-button-normal.png` and
+`config/fancymenu/assets/adventure-button-hover.png`. Neither appears in the
+2,533 public-archive override entries recorded in
+`current/build/production-provenance.json`. The preparer inventories every
+override before applying its copy rules; these PNG paths would be allowed. All
+18 listed FancyMenu asset files were copied, including the two `adventure-ui-*.ogg`
+sounds and `button.png` / `button1.png`. Of 48 FancyMenu entries, only `options.txt`
+and `user_variables.db` were excluded by the existing user/state-file policy.
+Thus these exact PNGs were absent from the approved archive's overrides, rather
+than omitted by the asset copy rules. Their intended supplier and the reason for
+their absence remain unknown; the unavailable companion must not be assumed to
+provide them. No replacement artwork was invented, and complete FancyMenu
+artwork coverage is not established.
+
+`current/build/production/resources.json` recorded one Java process throughout
+the client phase, a peak RSS of **14,128,464 KiB (13.47 GiB)**, and minimum host
+available RAM of **1,358,968 KiB (1.30 GiB)**. At elapsed **166.903 seconds**, near
+the reached title/prompt stage, available RAM was **1,694,976 KiB (1.62 GiB)** and
+free swap was **3,145,636 KiB (approximately 3 GiB)**. Their combined **4.62 GiB**
+would pass the existing 3.5 GiB server-start gate, while a concurrent 3 GiB server
+could require substantial swap. RSS is not Java used heap, and the probe's
+initial heap snapshot is not a late or peak measurement. No out-of-memory error
+occurred, but no server started in this attempt, so joined capacity remains
+unverified. The existing memory gate and low-memory stop remain unchanged.
+
 ### Correcting the production fixture's service-module filenames
 
 Source and exact-artifact inspection identified a collision in the disposable
@@ -344,8 +440,29 @@ duplicate service-module names on either runtime side. Declared module names
 remain authoritative. Runtime checks find the original baseline artifacts by
 their pinned project/file/size/SHA identity in the prepared provenance. This
 correction is confined to disposable production staging; the old completed
-development fixture and the product JAR are unchanged. The next hosted run must
-still demonstrate that the intended service actually initialized.
+development fixture and the product JAR are unchanged. Run20 subsequently
+verified the actual Drippy provider instance and its exact physical JAR origin;
+its later title, Dex and joined-server milestones remained incomplete at the
+two first-run prompts described above.
+
+### Bounded continuation through the observed first-run prompts
+
+The separate production probe handles the exact Run20 FancyMenu welcome window
+before Xaero's update prompt. It verifies the installed versions and inspected
+native class-resource hashes, captures the original visible prompt, derives the
+welcome close-X position from live public geometry, and sends one press/release
+through FancyMenu's own mouse handler. It observes the window's removal before
+activating Xaero's unique visible, enabled **No** button and observing the native
+title transition. Each action has before/after captures, callback evidence and
+a 45-second overall continuation bound.
+
+FancyMenu's ordinary welcome-close hook requests its public documentation URL
+and updates its own welcome option. The probe records that native side effect;
+it does not click Open Documentation, suppress the hook, directly close a window,
+write the welcome setting or replace a screen. Xaero's inspected No branch does
+not update or download either map mod. These native-handler/widget activations
+are labeled as programmatic, separately from the external XTest Ctrl+J Dex entry.
+The settled-title report also records actual used, committed and maximum heap.
 
 ## Reading the result and simple follow-ups
 

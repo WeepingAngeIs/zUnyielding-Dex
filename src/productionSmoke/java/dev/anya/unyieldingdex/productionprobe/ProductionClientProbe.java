@@ -69,6 +69,7 @@ public final class ProductionClientProbe {
     private static int startupOverlayCaptures;
     private static long lastOverlayCapture;
     private static NativeLoadingWarning loadingWarning;
+    private static NativeStartupPrompts startupPrompts;
     private static final NativeOriginOnboarding ORIGINS = new NativeOriginOnboarding();
     private static DexData.SpeciesEntry selectedSpecies;
     private static PortraitRequest selectedPortrait;
@@ -181,6 +182,7 @@ public final class ProductionClientProbe {
         evidence.report.put("pre_entry_portrait_status", ClientRuntime.status());
         evidence.require("no-portrait-generation-before-user-entry", ClientRuntime.status().equals("No portraits requested; cache idle."), ClientRuntime.status());
         loadingWarning = new NativeLoadingWarning((String) evidence.report.get("prepared_provenance_sha256"), earlyArtifact);
+        startupPrompts = new NativeStartupPrompts(evidence);
         initialized = true;
         evidence.checkpoint("cold-launch-observing-native-startup");
     }
@@ -201,6 +203,19 @@ public final class ProductionClientProbe {
             if (result.failed()) stop(false, String.valueOf(result.evidence().get("detail")));
             return;
         }
+        if (minecraft.getOverlay() == null) {
+            var prompts = startupPrompts.poll(minecraft, label -> capture(label,
+                "Original actual startup prompt state around a bounded native FancyMenu welcome-close or Xaero No callback; exact class, control, geometry, callback and side-effect scope are recorded in native_startup_prompts"));
+            evidence.report.put("native_startup_prompts", prompts.evidence());
+            if (prompts.status() == NativeStartupPrompts.Status.FAILED) {
+                stop(false, String.valueOf(prompts.evidence().get("detail")));
+                return;
+            }
+            if (prompts.status() == NativeStartupPrompts.Status.WAITING) {
+                titleSettledSince = 0;
+                return;
+            }
+        }
         if (minecraft.getOverlay() != null || !(minecraft.screen instanceof TitleScreen)) {
             titleSettledSince = 0;
             return;
@@ -210,6 +225,10 @@ public final class ProductionClientProbe {
         if (!capture("cold-title-original", "Actual settled title menu with unchanged Drippy/FancyMenu baseline; initial CI fixture GUI scale, not Anya-confirmed")) return;
         evidence.report.put("cold_title_window", window(minecraft));
         evidence.report.put("cold_title_controls", widgets(minecraft.screen));
+        long committedHeap = Runtime.getRuntime().totalMemory();
+        long freeHeap = Runtime.getRuntime().freeMemory();
+        evidence.report.put("cold_title_heap_bytes", Map.of("used", committedHeap - freeHeap,
+            "committed", committedHeap, "maximum", Runtime.getRuntime().maxMemory(), "free_in_committed", freeHeap));
         evidence.report.put("selected_client_resource_pack_ids",
             List.copyOf(minecraft.getResourcePackRepository().getSelectedIds()));
         evidence.report.put("active_client_resource_pack_stack",
