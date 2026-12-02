@@ -16,7 +16,7 @@ from pathlib import Path
 import re
 import time
 
-PRODUCT_SHA = "c81115a98003e2ac7b29468e9bc61d3de57500bb56d440f7fb3a50aefb509c7f"
+PRODUCT_SHA = "00da2c3e83ea5e8c1fc58afb062a2b8310a52a9748eb5f254c965096ab75b9c6"
 
 
 def module(name, filename):

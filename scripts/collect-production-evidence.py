@@ -213,9 +213,9 @@ PRODUCTION_ATTEMPTS = (
      'provider_scope': 'Run30 independently verified actual drippy_early_window and exact early JAR, both Drippy '
                        'artifacts/FancyMenu, exact packaged test.2 origins, production entrypoints and actual TCP join.'},
 )
-JAR = {"file": "unyielding-dex-0.1.0-test.2.jar", "bytes": 134172,
-       "sha256": "c81115a98003e2ac7b29468e9bc61d3de57500bb56d440f7fb3a50aefb509c7f"}
-SOURCE_COMMIT = "811bb8fa8eb2263771fe855a653786f9ec882b5f"
+JAR = {"file": "unyielding-dex-0.1.0-test.3.jar", "bytes": 134401,
+       "sha256": "00da2c3e83ea5e8c1fc58afb062a2b8310a52a9748eb5f254c965096ab75b9c6"}
+SOURCE_COMMIT = "390529eae6c8ff709577ae66232eef4343faead2"
 MAX_FILE_BYTES = 32 * 1024 * 1024
 # Run30 already contains241.6MB of unchanged history. Preserve the complete batch
 # plus the focused world-visibility attempt within a fixed320MiB bound; per-file
@@ -554,8 +554,8 @@ def main():
         "run_attempt": os.environ.get("GITHUB_RUN_ATTEMPT", "1"),
         "artifact_name": "unyielding-dex-production-evidence-" + commit,
         "exact_test_jar": {**JAR, "original_build_commit": SOURCE_COMMIT,
-            "source_artifact_id": 15579707900,
-            "original_build_run": f"https://github.com/{REPOSITORY}/actions/runs/46831633356",
+            "source_artifact_id": 15642741517,
+            "original_build_run": f"https://github.com/{REPOSITORY}/actions/runs/46947955318",
             "identity_scope": "Expected immutable product; actual installed/code-source SHA checks are in launch/probe reports. Merely listing this hash does not establish that the JVM loaded it."},
         "runtime_loading_required": "Retail installed NeoForge forgeclient/forgeserver entrypoints, FMLLoader.isProduction=true and FMLEnvironment.production=true, packaged product class origin and SHA, separate CI probe JAR. No ModDevGradle development launch or directory classpath is accepted as production proof.",
         "baseline_required": "Both exact Drippy artifacts and FancyMenu remain present; original public-pack fml.toml selects drippy_early_window. The actual selected provider instance/class/code origin must be observed independently of configuration and screenshots.",

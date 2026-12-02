@@ -175,8 +175,8 @@ jobs:
       - name: Retrieve the exact packaged test JAR
         uses: actions/download-artifact@v4
         with:
-          name: unyielding-dex-test-811bb8fa8eb2263771fe855a653786f9ec882b5f
-          run-id: 46831633356
+          name: unyielding-dex-test-390529eae6c8ff709577ae66232eef4343faead2
+          run-id: 46947955318
           github-token: ${{ github.token }}
           path: build/verified-dex
       - name: Verify frozen product identity
@@ -184,11 +184,11 @@ jobs:
           python3 - <<'PY'
           import hashlib
           from pathlib import Path
-          jar = Path('build/verified-dex/unyielding-dex-0.1.0-test.2.jar')
-          expected = 'c81115a98003e2ac7b29468e9bc61d3de57500bb56d440f7fb3a50aefb509c7f'
-          if jar.stat().st_size != 134172 or hashlib.sha256(jar.read_bytes()).hexdigest() != expected:
+          jar = Path('build/verified-dex/unyielding-dex-0.1.0-test.3.jar')
+          expected = '00da2c3e83ea5e8c1fc58afb062a2b8310a52a9748eb5f254c965096ab75b9c6'
+          if jar.stat().st_size != 134401 or hashlib.sha256(jar.read_bytes()).hexdigest() != expected:
               raise SystemExit('The retained packaged product does not match the reviewed test JAR')
-          if Path('build/verified-dex/COMMIT.txt').read_text().strip() != '811bb8fa8eb2263771fe855a653786f9ec882b5f':
+          if Path('build/verified-dex/COMMIT.txt').read_text().strip() != '390529eae6c8ff709577ae66232eef4343faead2':
               raise SystemExit('Unexpected original packaged-JAR commit')
           print('Verified original packaged product:', expected)
           PY
@@ -217,7 +217,7 @@ jobs:
       - name: Prepare the official installed release runtime
         id: production_prepare
         timeout-minutes: 16
-        run: python3 scripts/prepare-production-runtime.py --product-jar build/verified-dex/unyielding-dex-0.1.0-test.2.jar --deadline-seconds 900
+        run: python3 scripts/prepare-production-runtime.py --product-jar build/verified-dex/unyielding-dex-0.1.0-test.3.jar --deadline-seconds 900
       - name: Bound additional swap on the disposable hosted runner
         id: hosted_swap
         timeout-minutes: 3

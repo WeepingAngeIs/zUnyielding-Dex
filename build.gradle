@@ -16,7 +16,7 @@ sourceSets {
     // Packaged instrumentation for the isolated installed-release launcher only.
     // Its JAR never contains product classes or the older synthetic smoke data.
     productionSmoke {
-        compileClasspath += files('build/verified-dex/unyielding-dex-0.1.0-test.2.jar')
+        compileClasspath += files('build/verified-dex/unyielding-dex-0.1.0-test.3.jar')
     }
 }
 configurations {

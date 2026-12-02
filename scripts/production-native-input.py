@@ -39,7 +39,7 @@ def observed_chord(key, modifier, target, observation_id, evidence, pid, report)
         payload = path.read_bytes()
         trace = json.loads(payload)
         if (trace.get("observation_id") != observation_id or trace.get("pid") != pid
-                or trace.get("product_sha256") != "c81115a98003e2ac7b29468e9bc61d3de57500bb56d440f7fb3a50aefb509c7f"
+                or trace.get("product_sha256") != "00da2c3e83ea5e8c1fc58afb062a2b8310a52a9748eb5f254c965096ab75b9c6"
                 or trace.get("commit") != os.environ["GITHUB_SHA"]
                 or trace.get("run_id") != os.environ["GITHUB_RUN_ID"]
                 or trace.get("expected_effect") != expected[observation_id][2]):
@@ -129,7 +129,7 @@ def main():
         ready = json.loads(marker)
         if ready.get("status") not in {"ready", "passed"} or ready.get("passed") is not True:
             raise RuntimeError("Native input requires an actual completed readiness milestone")
-        if ready.get("product_sha256") != "c81115a98003e2ac7b29468e9bc61d3de57500bb56d440f7fb3a50aefb509c7f":
+        if ready.get("product_sha256") != "00da2c3e83ea5e8c1fc58afb062a2b8310a52a9748eb5f254c965096ab75b9c6":
             raise RuntimeError("Readiness marker does not identify the exact frozen packaged product")
         report["ready_marker"] = {"file": args.ready.name,
                                   "sha256": hashlib.sha256(marker).hexdigest(), "bytes": len(marker)}

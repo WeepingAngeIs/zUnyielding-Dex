@@ -29,7 +29,7 @@ OUT = ROOT / "build/production"
 LAUNCHER = ROOT / "build/production-launcher"
 CLIENT = ROOT / "run-production-client"
 SERVER = ROOT / "run-production-server"
-PRODUCT_SHA = "c81115a98003e2ac7b29468e9bc61d3de57500bb56d440f7fb3a50aefb509c7f"
+PRODUCT_SHA = "00da2c3e83ea5e8c1fc58afb062a2b8310a52a9748eb5f254c965096ab75b9c6"
 INSTALLER_SHA = "d88b448eab73cd65bdf1720844a4828262de30a15fc71bd04dd81acc61c5399a"
 INSTALLER_URL = "https://maven.neoforged.net/releases/net/neoforged/neoforge/21.1.249/neoforge-21.1.249-installer.jar"
 MOJANG_VERSION_SHA1 = "ff28881989ffb510d0a02b605b0aeff6aebc314b"
@@ -232,26 +232,26 @@ def main() -> int:
             probe_metadata = tomllib.loads(archive.read("META-INF/neoforge.mods.toml").decode("utf-8"))
         product_requirements = [entry for entry in probe_metadata.get("dependencies", {}).get("unyieldingdex_production_probe", [])
                                 if entry.get("modId") == "unyieldingdex"]
-        if len(product_requirements) != 1 or product_requirements[0].get("versionRange") != "[0.1.0-test.2]":
+        if len(product_requirements) != 1 or product_requirements[0].get("versionRange") != "[0.1.0-test.3]":
             raise RuntimeError("Separate probe descriptor does not require the exact frozen test.2 candidate")
         report["probe_product_requirement"] = product_requirements[0]
         for side, game in (("client", CLIENT), ("server", SERVER)):
             if any((game / folder).exists() for folder in ("world", "saves", ".unyieldingdex", "cache", "screenshots")):
                 raise RuntimeError("Production cold start requires fresh world, cache and screenshot paths")
             for source, expected, filename in (
-                (args.product_jar.resolve(), PRODUCT_SHA, "unyielding-dex-0.1.0-test.2.jar"),
+                (args.product_jar.resolve(), PRODUCT_SHA, "unyielding-dex-0.1.0-test.3.jar"),
                 (args.probe_jar.resolve(), None, "unyielding-dex-production-probe-1.jar"),
             ):
                 if not source.is_file() or source.is_symlink():
                     raise RuntimeError("Missing regular packaged artifact: " + source.name)
-                if expected is not None and (digest(source) != expected or source.stat().st_size != 134172):
+                if expected is not None and (digest(source) != expected or source.stat().st_size != 134401):
                     raise RuntimeError("Retained product differs from the exact Run24 UI candidate JAR")
                 destination = game / "mods" / filename
                 if destination.exists():
                     raise RuntimeError("Packaged mod would overwrite a fixture artifact")
                 shutil.copyfile(source, destination)
-        report["product"] = {"name": "unyielding-dex-0.1.0-test.2.jar", "sha256": PRODUCT_SHA, "bytes": 134172,
-                             "original_run": "46831633356", "original_commit": "811bb8fa8eb2263771fe855a653786f9ec882b5f"}
+        report["product"] = {"name": "unyielding-dex-0.1.0-test.3.jar", "sha256": PRODUCT_SHA, "bytes": 134401,
+                             "original_run": "46947955318", "original_commit": "390529eae6c8ff709577ae66232eef4343faead2"}
         report["probe"] = {"name": args.probe_jar.name, "sha256": digest(args.probe_jar), "commit": os.environ.get("GITHUB_SHA")}
         installer = OUT / "neoforge-21.1.249-installer.jar"
         fetch(INSTALLER_URL, installer, INSTALLER_SHA, "sha256", 6972110)

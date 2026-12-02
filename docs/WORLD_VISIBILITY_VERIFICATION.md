@@ -71,17 +71,26 @@ bounded logs/results, without worlds, player records, raw artwork/dependencies,
 private configs or secrets. No local build/game, live/TEST/PC change, installation,
 paid runner, merge, release or repository-visibility change is part of this work.
 
-## Current trigger blocker
+## Exact hosted artifact and trigger visibility
 
-The GitHub connector accepted source commits `390529eae6c8ff709577ae66232eef4343faead2`
-and `5148582a66e9206ebf842fab50fe6dd4dc73794e` on the authorized branch, but no
-GitHub Actions run was created for either when checked through the Actions API
-and the public workflow page. The queued external-app check is not an Actions
-build. Its cause is not established. The local CLI can read the public repository
-but has no authenticated push/Actions session; the cloud browser is signed out.
+[Build Run31](https://github.com/WeepingAngeIs/zUnyielding-Dex/actions/runs/46947955318)
+passed at product/build commit `390529eae6c8ff709577ae66232eef4343faead2`.
+Artifact `15642741517` contains `unyielding-dex-0.1.0-test.3.jar`, 134,401 bytes,
+SHA-256 `00da2c3e83ea5e8c1fc58afb062a2b8310a52a9748eb5f254c965096ab75b9c6`.
+The four changed ZIP members are the three DexScreen classes and mod-version
+metadata; all 72 other members are byte-identical to the recovery-tested test.2
+JAR. The downloaded binaries were also compared without executing code locally.
 
-The focused probe and cumulative Run30 evidence collector are prepared. Until
-a hosted test.3 build exists and its exact hash/size/build-run identity is frozen
-throughout the production workflow and separate probe descriptor, the new
-profile refuses to run the older test.2 candidate. No test.3 runtime or visual
-pass is claimed, and no new screenshot substitutes for the preserved originals.
+Initial API and public-workflow views did not expose the new Actions runs. The
+queued external-app check was not an Actions build. Later views exposed passing
+Run31 and two subsequent build-only jobs, Run32 (`46948983522`) and Run33
+(`46949365637`), from the documentation/probe-preparation commits. Those extra
+packaging jobs did not repeat any game/cache matrix. No credential handoff was
+completed or is needed to continue. The first immutable Run31 artifact is reused;
+there is no additional candidate build for the rendered verification.
+
+The production workflow and separate probe are now pinned to that exact
+Run31/test.3 artifact, including the descriptor's required version. The focused
+profile refuses an older test.2 product. All prior recovery originals remain
+attributed to Run30/test.2; only this new rendered run can establish test.3's
+world-visibility outcome.
