@@ -197,7 +197,15 @@ def main() -> int:
             raise RuntimeError("A ready --production pack fixture is required")
         if digest(CLIENT / "config/fml.toml") != FML_CONFIG_SHA:
             raise RuntimeError("Production baseline must preserve the original early-window configuration")
-        early_jar = CLIENT / "mods/cf-1390924-8552908.jar"
+        early_entries = [entry for entry in provenance["manifest_entries"]
+                         if entry.get("project_id") == 1390924 and entry.get("file_id") == 8552908]
+        if len(early_entries) != 1 or early_entries[0].get("status") != "resolved":
+            raise RuntimeError("Exact resolved Drippy early-window artifact is required")
+        early_paths = [ROOT / safe_relative(value) for value in early_entries[0].get("staged_paths", [])
+                       if value.startswith("run-production-client/mods/")]
+        if len(early_paths) != 1 or early_paths[0].parent != CLIENT / "mods" or early_paths[0].is_symlink():
+            raise RuntimeError("Drippy early-window artifact must have one ordinary staged client path")
+        early_jar = early_paths[0]
         if digest(early_jar) != "7ea6fd30ccb87a6532c66af5472e7d8dccd1d66da944081fda8050701e232870":
             raise RuntimeError("Exact Drippy early-window service JAR is required")
         report["retained_ui_mods"] = []
@@ -211,6 +219,8 @@ def main() -> int:
                                                "sha256": owner["sha256"], "mods": owner["mods"]})
         report["retained_ui_mods"].append({"provider": "drippy_early_window", "project_id": 1390924,
                                            "file_id": 8552908, "sha256": digest(early_jar),
+                                           "staged_filename": early_jar.name,
+                                           "service_module": early_entries[0].get("early_service_layer", {}),
                                            "kind": "SPI early-window service JAR, not an ordinary mod descriptor"})
         if LAUNCHER.exists():
             raise RuntimeError("Production installation root must be fresh")

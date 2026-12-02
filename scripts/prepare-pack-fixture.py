@@ -18,6 +18,7 @@ import re
 import shutil
 import socket
 import stat
+import struct
 import threading
 import time
 import tomllib
@@ -45,6 +46,16 @@ MAX_OVERRIDES = 512 * MIB
 CLIENT_FML_CONFIG = "config/fml.toml"
 CLIENT_FML_CONFIG_SHA256 = "193037e1e6e973f79227f021ce47e09994752eadd28ad3867ccf08ef571086c2"
 PRODUCTION = False
+# Exact FML 4.0.44 TransformerDiscovererConstants.SERVICES. These JARs enter
+# SERVICE before ordinary mod metadata can provide a different module identity.
+EARLY_SERVICE_TYPES = {
+    "cpw.mods.modlauncher.api.ITransformationService",
+    "net.neoforged.neoforgespi.locating.IModFileCandidateLocator",
+    "net.neoforged.neoforgespi.locating.IModFileReader",
+    "net.neoforged.neoforgespi.locating.IDependencyLocator",
+    "net.neoforged.neoforgespi.earlywindow.GraphicsBootstrapper",
+    "net.neoforged.neoforgespi.earlywindow.ImmediateWindowProvider",
+}
 
 # Explicit fixture differences, never presented as an exact full-pack reproduction.
 OMIT = {
@@ -493,6 +504,105 @@ def inspect_jarjar(archive: zipfile.ZipFile, budget: Budget | None) -> list[dict
     return rows
 
 
+def module_descriptor_identity(raw: bytes) -> tuple[str, set[str]]:
+    """Read module identity/provides metadata only; never load or execute classes."""
+    if len(raw) > MIB or raw[:4] != b"\xca\xfe\xba\xbe":
+        raise PreparationError("Invalid bounded module-info.class")
+    offset = 8
+    def u2():
+        nonlocal offset
+        value = struct.unpack_from(">H", raw, offset)[0]
+        offset += 2
+        return value
+    def u4():
+        nonlocal offset
+        value = struct.unpack_from(">I", raw, offset)[0]
+        offset += 4
+        return value
+    pool = {}
+    count, index = u2(), 1
+    while index < count:
+        tag = raw[offset]
+        offset += 1
+        if tag == 1:
+            length = u2()
+            pool[index] = raw[offset:offset + length].decode("utf-8")
+            offset += length
+        elif tag in (7, 8, 16, 19, 20):
+            pool[index] = (tag, u2())
+        elif tag in (3, 4, 9, 10, 11, 12, 17, 18):
+            offset += 4
+        elif tag in (5, 6):
+            offset += 8
+            index += 1
+        elif tag == 15:
+            offset += 3
+        else:
+            raise PreparationError("Unsupported module descriptor constant type")
+        index += 1
+    offset += 6  # access, this, super
+    interface_count = u2()
+    offset += 2 * interface_count
+    for _ in range(2):  # fields and methods
+        for _ in range(u2()):
+            offset += 6
+            for _ in range(u2()):
+                u2()
+                length = u4()
+                offset += length
+    for _ in range(u2()):
+        name, length = pool[u2()], u4()
+        end = offset + length
+        if name != "Module":
+            offset = end
+            continue
+        module = pool[pool[u2()][1]]
+        offset += 4  # module flags and version
+        requires_count = u2()
+        offset += 6 * requires_count
+        for _ in range(2):  # exports and opens
+            for _ in range(u2()):
+                offset += 4
+                target_count = u2()
+                offset += 2 * target_count
+        uses_count = u2()
+        offset += 2 * uses_count
+        services = set()
+        for _ in range(u2()):
+            services.add(pool[pool[u2()][1]].replace("/", "."))
+            provider_count = u2()
+            offset += 2 * provider_count
+        if offset != end or not isinstance(module, str):
+            raise PreparationError("Malformed Module attribute")
+        return module, services
+    raise PreparationError("module-info.class has no Module attribute")
+
+
+def early_service_identity(archive: zipfile.ZipFile, names: set[str], manifest: dict) -> dict | None:
+    descriptor = "module-info.class" if "module-info.class" in names else None
+    if manifest.get("Multi-Release", "").lower() == "true":
+        versions = [(int(match.group(1)), name) for name in names
+                    if (match := re.fullmatch(r"META-INF/versions/(\d+)/module-info.class", name))
+                    and int(match.group(1)) <= 21]
+        if versions:
+            descriptor = max(versions)[1]
+    if descriptor:
+        module_name, services = module_descriptor_identity(small_member(archive, descriptor, MIB))
+        basis = "module-info.class"
+    else:
+        services = set()
+        for service in EARLY_SERVICE_TYPES:
+            path = "META-INF/services/" + service
+            if path in names and any(line.split("#", 1)[0].strip()
+                                     for line in small_member(archive, path, MIB).decode("utf-8").splitlines()):
+                services.add(service)
+        module_name = manifest.get("Automatic-Module-Name")
+        basis = "Automatic-Module-Name" if module_name else "staged_filename"
+    matched = sorted(services.intersection(EARLY_SERVICE_TYPES))
+    return {"services": matched, "declared_module_name": module_name,
+            "module_identity_basis": basis, "module_descriptor": descriptor} if matched else None
+
+
 def inspect_artifact(path: Path, expected_kind: str | None, budget: Budget | None = None) -> dict:
     with zipfile.ZipFile(path) as archive:
         if len(archive.infolist()) > 200_000:
@@ -504,6 +614,10 @@ def inspect_artifact(path: Path, expected_kind: str | None, budget: Budget | Non
             lines = small_member(archive, "META-INF/MANIFEST.MF").decode("utf-8", "replace")
             lines = re.sub(r"\r?\n ", "", lines)
             manifest = dict(line.split(": ", 1) for line in lines.splitlines() if ": " in line)
+        if PRODUCTION:
+            services = early_service_identity(archive, names, manifest)
+            if services:
+                result["early_service_layer"] = services
         embedded = inspect_jarjar(archive, budget) if "META-INF/jarjar/metadata.json" in names else []
         if embedded:
             result["embedded_libraries"] = embedded
@@ -579,7 +693,16 @@ def resolve_one(entry: dict, budget: Budget) -> dict:
             rule = CLIENT_ONLY.get(project)
             if rule and (file_id != rule["expected_file_id"] or result["sha256"] != rule["expected_sha256"]):
                 raise PreparationError("Client-only placement no longer matches the reviewed artifact bytes")
-            target = MODS / f"cf-{project}-{file_id}.jar"
+            filename = f"cf-{project}-{file_id}.jar"
+            if PRODUCTION and "early_service_layer" in result:
+                original_filename = filename
+                filename = f"unyielding-fixture-p{project}-f{file_id}.jar"
+                identity = result["early_service_layer"]
+                identity.update(staged_filename=filename, previous_fixture_filename=original_filename,
+                    effective_module_name=identity["declared_module_name"] or f"unyielding.fixture.p{project}.f{file_id}",
+                    jar_bytes_changed=False,
+                    reason="Unique production SERVICE module identity; generic cf-numeric filenames collapse to cf in SecureJarHandler3.0.8")
+            target = MODS / filename
             if target.exists():
                 raise PreparationError("Duplicate staged mod target")
             path.replace(target)
@@ -640,12 +763,21 @@ def provided_entry(entry: dict, definition: dict, values: dict, budget: Budget) 
         raise PreparationError("Baseline dependency resolves to multiple different artifacts: " + module)
     digest, path = next(iter(hashes.items()))
     if PRODUCTION:
+        inspected = inspect_artifact(path, None, budget)
+        filename = module + "-" + definition["runtime_version"] + ".jar"
+        if "early_service_layer" in inspected:
+            original_filename = filename
+            filename = f"unyielding-fixture-p{entry['project_id']}-f{entry['file_id']}.jar"
+            identity = inspected["early_service_layer"]
+            identity.update(staged_filename=filename, previous_fixture_filename=original_filename,
+                effective_module_name=identity["declared_module_name"] or f"unyielding.fixture.p{entry['project_id']}.f{entry['file_id']}",
+                jar_bytes_changed=False,
+                reason="Unique production SERVICE module identity for the verified published dependency")
         targets = []
         for run in RUNS:
-            target = run / "mods" / (module + "-" + definition["runtime_version"] + ".jar")
+            target = run / "mods" / filename
             copy_owned(path, target, budget)
             targets.append(str(target.relative_to(ROOT)))
-        inspected = inspect_artifact(path, None, budget)
         return {**entry, **inspected, "status": "provided_as_production_jar",
                 "reason": "The verified published dependency is staged as a normal release JAR in each isolated mods folder",
                 "runtime_sides": ["client", "server"], "staged_paths": targets,
@@ -773,6 +905,16 @@ def configure_optimizer(archive: zipfile.ZipFile, report: dict, budget: Budget) 
     return client_ids
 
 
+def staged_client_mod(entry: dict) -> Path:
+    if not PRODUCTION:
+        return MODS / f"cf-{entry['project_id']}-{entry['file_id']}.jar"
+    candidates = [ROOT / Path(*safe_relative(value).parts) for value in entry.get("staged_paths", [])
+                  if (ROOT / Path(*safe_relative(value).parts)).parent == MODS]
+    if len(candidates) != 1:
+        raise PreparationError("Production artifact requires one authoritative staged client path")
+    return candidates[0]
+
+
 def inspect_optimizer_classification(entry: dict, mod_id: str, rule: tuple, budget: Budget) -> dict:
     """Recheck only the pinned provider-consumed metadata, without executing it."""
     project, file_id, expected_sha, metadata_path, platform_id = rule
@@ -781,7 +923,7 @@ def inspect_optimizer_classification(entry: dict, mod_id: str, rule: tuple, budg
     if not any(mod.get("id") == mod_id for mod in entry.get("mods", [])):
         raise PreparationError("Metadata-classified artifact has no matching NeoForge top-level identity")
     budget.remaining()
-    path = MODS / f"cf-{project}-{file_id}.jar"
+    path = staged_client_mod(entry)
     if (path.is_symlink() or not path.is_file() or path.stat().st_size != entry["bytes"]
             or path.stat().st_size > MAX_FILE):
         raise PreparationError("Metadata-classified artifact is not the bounded staged client file")
@@ -818,7 +960,7 @@ def inspect_optimizer_classification(entry: dict, mod_id: str, rule: tuple, budg
 
 def optimizer_candidate_record(entry: dict, mod_id: str, classification_source: str) -> dict:
     candidate = "server" in entry["runtime_sides"]
-    renamed = SERVER_MODS / f"cf-{entry['project_id']}-{entry['file_id']}.jar.client"
+    renamed = SERVER_MODS / (staged_client_mod(entry).name + ".client")
     sources = {
         "archived_pack_database": "Exact top-level ID is in the archived pack database's client list",
         "pinned_mod_metadata": "Exact pinned metadata is interpreted as CLIENT by the pinned provider; separate reviewed metadata evidence records the field and observed prior behavior",
@@ -854,7 +996,7 @@ def inspect_optimizer_alias(entry: dict, client_ids: set[str], budget: Budget) -
     if entry.get("mods") != [{"id": mod_id, "version": "1.5.2", "declared_version": "1.5.2"}]:
         raise PreparationError("The reviewed alias has different top-level NeoForge metadata")
     budget.remaining()
-    path = MODS / f"cf-{project}-{file_id}.jar"
+    path = staged_client_mod(entry)
     if (path.is_symlink() or not path.is_file() or path.stat().st_size != entry["bytes"]
             or path.stat().st_size != 275755):
         raise PreparationError("The database alias candidate is not the bounded staged client artifact")
@@ -1216,6 +1358,25 @@ def main() -> int:
                 owner = mod_owners.setdefault(mod["id"], entry["project_id"])
                 if owner != entry["project_id"]:
                     report["errors"].append("Duplicate resolved top-level mod ID: " + mod["id"])
+        if PRODUCTION:
+            service_owners = {}
+            report["service_layer_modules"] = []
+            for entry in report["manifest_entries"]:
+                identity = entry.get("early_service_layer")
+                if not identity or entry.get("status") not in ("resolved", "provided_as_production_jar"):
+                    continue
+                module_name = identity.get("effective_module_name")
+                if not module_name:
+                    report["errors"].append("Early SERVICE artifact has no established staged module identity: " + str(entry["project_id"]))
+                    continue
+                for side in entry["runtime_sides"]:
+                    owner = service_owners.setdefault((side, module_name), entry["project_id"])
+                    if owner != entry["project_id"]:
+                        report["errors"].append(f"Duplicate early SERVICE module {module_name} on {side}")
+                report["service_layer_modules"].append({"project_id": entry["project_id"], "file_id": entry["file_id"],
+                    "sha256": entry["sha256"], "bytes": entry["bytes"], "runtime_sides": entry["runtime_sides"],
+                    "staged_paths": entry["staged_paths"], **identity})
+            report["service_layer_modules"].sort(key=lambda row: row["project_id"])
         if len(report["manifest_entries"]) != 389:
             report["errors"].append("Not every manifest reference has a recorded outcome")
         record_optimizer_candidates(report, optimizer_client_ids, budget)

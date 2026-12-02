@@ -32,6 +32,27 @@ ATTEMPT_METADATA = {
     "EVIDENCE.json": (164778, "b028d366eeccc2b8ba377921b374fceeaff942eec89bda277b48c1e1d62c3e53"),
     "README.md": (5627, "3b1e31c11490f072acce0923c66fc610d7cf349fad1e872fa26d73cc446ae878"),
 }
+PRODUCTION_ATTEMPTS = (
+    {"run": ATTEMPT_RUN, "commit": ATTEMPT_COMMIT, "artifact_id": ATTEMPT_ARTIFACT,
+     "zip_sha256": ATTEMPT_ZIP_SHA256, "metadata": ATTEMPT_METADATA,
+     "current_files": 17, "current_captures": 4, "total_files": 108,
+     "inherited_directories": [],
+     "scope": "Failed first installed-release attempt, with four original early-window PNGs and actual preparation/runtime/error logs. Minecraft module resolution failed before the client probe, settled title, Dex, or dedicated-server join. No completed cache work was rerun.",
+     "capture_scope": "Original Run18 early game-window capture before the duplicate-Minecraft-module launch failure. No settled title, later-loader probe, Dex header/controls/model, or joined-server success was reached.",
+     "provider_scope": "Run18 did not reach the Java probe's provider-instance/code-origin check. Its loader logs and original early captures have their own limited startup scope; no later instance verification is inferred."},
+    {"run": f"https://github.com/{REPOSITORY}/actions/runs/46811191590",
+     "commit": "c4b2ecca734adb1330f4a71cbabefded8897cb02", "artifact_id": 15570819578,
+     "zip_sha256": "a3103ca52345a6bf4dd98988d43b9f621728863f800667abeb4dc02256911ff6",
+     "metadata": {
+         "EVIDENCE.json": (176623, "f40a79fd28b89e6f052faacd5bce047f13e4ac017a27533431e1b525aae16910"),
+         "README.md": (6241, "13b772a905eed1b5a4980c5806cd303278c292fdda487fd5cd7cc65791be77e5"),
+     },
+     "current_files": 13, "current_captures": 0, "total_files": 123,
+     "inherited_directories": ["attempts/run-46810199229"],
+     "scope": "Failed second installed-release attempt. The loader could not find drippy_early_window and used its dummy-provider path; window creation then failed with GLXBadFBConfig. No new screenshot exists. The client probe, settled title, Dex and dedicated-server join were not reached. The retained Run18 images remain Run18 evidence only.",
+     "capture_scope": "No current original capture was produced by Run19.",
+     "provider_scope": "Run19 loader logs explicitly report a missing Drippy provider; the crash stack identifies ImmediateWindowHandler$DummyProvider. No successful Drippy initialization is claimed."},
+)
 JAR = {"file": "unyielding-dex-0.1.0-test.1.jar", "bytes": 133738,
        "sha256": "5c0e8a64c011447171cb7758726040e1a27b4472eb61559fd511518e492f3e2f"}
 SOURCE_COMMIT = "d23e05f40d65e6bd15282dae5410d0d1b2cbc858"
@@ -79,7 +100,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--previous", type=Path, default=Path("build/previous-run17-evidence"))
     parser.add_argument("--previous-production", type=Path,
-                        help="Exact extracted failed Run18 evidence; retain only its new payloads, not its nested Run17 copy")
+                        help="Exact pinned cumulative production artifact; carry attempts forward once and omit duplicated Run17 history")
     parser.add_argument("--destination", type=Path, default=Path("build/production-evidence"))
     args = parser.parse_args()
     if os.environ.get("GITHUB_ACTIONS") != "true":
@@ -166,65 +187,113 @@ def main():
     except Exception as error:
         errors.append("Historical Run17 consolidation incomplete: " + str(error))
 
-    # Preserve the failed first installed-release attempt without recursively
-    # duplicating its already-retained 91 historical Run17 files. The original
-    # full source metadata stays byte-identical and is explicitly subset-scoped.
+    # One pinned cumulative production artifact carries earlier attempts forward.
+    # Its Run17 history is verified against the copy above without duplication;
+    # old attempts keep their paths and scopes, and only its current payloads move
+    # into a new attempt directory. Source metadata remains byte-identical.
     if args.previous_production is not None:
         attempt_directory = (root / args.previous_production).resolve()
         try:
-            metadata_payloads = {}
-            for name, expected in ATTEMPT_METADATA.items():
+            manifest_payload = read_payload(attempt_directory / "EVIDENCE.json", attempt_directory)
+            manifest_identity = (len(manifest_payload), hashlib.sha256(manifest_payload).hexdigest())
+            definitions = [definition for definition in PRODUCTION_ATTEMPTS
+                           if definition["metadata"]["EVIDENCE.json"] == manifest_identity]
+            if len(definitions) != 1:
+                raise ValueError("Previous production manifest is not an independently pinned artifact")
+            definition = definitions[0]
+            metadata_payloads = {"EVIDENCE.json": manifest_payload}
+            for name, expected in definition["metadata"].items():
                 payload = read_payload(attempt_directory / name, attempt_directory)
                 if (len(payload), hashlib.sha256(payload).hexdigest()) != expected:
-                    raise ValueError("Run18 original metadata differs from its independently audited bytes")
+                    raise ValueError("Previous production metadata differs from its independently audited bytes")
                 metadata_payloads[name] = payload
             attempt = json.loads(metadata_payloads["EVIDENCE.json"])
             originals = [item for item in attempt.get("files", []) if not item.get("reused")]
             original_captures = [item for item in attempt.get("captures", []) if not item.get("reused")]
-            if (attempt.get("run") != ATTEMPT_RUN or attempt.get("commit") != ATTEMPT_COMMIT
+            inherited = attempt.get("retained_attempts", [])
+            if (attempt.get("run") != definition["run"] or attempt.get("commit") != definition["commit"]
                     or attempt.get("runtime_outcome") != "failure"
-                    or attempt.get("current_original_capture_count") != 4
-                    or len(originals) != 17 or len(original_captures) != 4
-                    or len(attempt.get("files", [])) != 108):
-                raise ValueError("Run18 identity, original failed outcome or reviewed payload count changed")
-            prefix = Path("attempts/run-46810199229")
+                    or attempt.get("current_original_capture_count") != definition["current_captures"]
+                    or len(originals) != definition["current_files"]
+                    or len(original_captures) != definition["current_captures"]
+                    or len(attempt.get("files", [])) != definition["total_files"]
+                    or [item["directory"] for item in inherited] != definition["inherited_directories"]):
+                raise ValueError("Previous production identity, failed outcome or reviewed payload count changed")
+            run_id = definition["run"].rsplit("/", 1)[-1]
+            prefix = Path("attempts") / ("run-" + run_id)
             copied = {}
-            for original in originals:
+            inherited_counts = {name: 0 for name in definition["inherited_directories"]}
+            for original in attempt["files"]:
                 relative = safe_relative(original["file"])
-                if relative.parts[0] not in ("current", "runtime", "early"):
-                    raise ValueError("Run18 payload is outside its current-attempt subset")
+                if relative.parts[0] == "historical":
+                    existing = indexed.get(relative.as_posix(), {})
+                    if any(existing.get(key) != original[key] for key in ("bytes", "sha256")):
+                        raise ValueError("Cumulative production history differs from the independently retained Run17 copy")
+                    continue
+                inherited_prefix = next((name for name in inherited_counts
+                    if relative.as_posix().startswith(name + "/")), None)
+                if relative.parts[0] == "attempts":
+                    if inherited_prefix is None or not original.get("reused"):
+                        raise ValueError("Unexpected inherited production-attempt path")
+                    target_relative = relative
+                    attributes = {key: value for key, value in original.items()
+                                  if key not in ("file", "bytes", "sha256")}
+                    inherited_counts[inherited_prefix] += 1
+                elif relative.parts[0] in ("current", "runtime", "early") and not original.get("reused"):
+                    target_relative = prefix / relative
+                    attributes = {"reused": True, "origin_file": original["file"],
+                        "origin_run": definition["run"], "origin_commit": definition["commit"],
+                        "source_artifact_id": definition["artifact_id"],
+                        "classification": "historical failed installed-release attempt"}
+                else:
+                    raise ValueError("Previous production payload is outside its reviewed subset")
                 payload = read_payload(attempt_directory / relative, attempt_directory)
                 if (len(payload), hashlib.sha256(payload).hexdigest()) != (original["bytes"], original["sha256"]):
-                    raise ValueError("Run18 payload differs from its pinned source manifest")
-                copied[original["file"]] = save(payload, prefix / relative, reused=True,
-                    origin_file=original["file"], origin_run=ATTEMPT_RUN,
-                    origin_commit=ATTEMPT_COMMIT, source_artifact_id=ATTEMPT_ARTIFACT,
-                    classification="historical failed installed-release attempt")
+                    raise ValueError("Previous production payload differs from its pinned source manifest")
+                copied[original["file"]] = save(payload, target_relative, **attributes)
+            for retained in inherited:
+                if inherited_counts[retained["directory"]] != retained["files"]:
+                    raise ValueError("Inherited attempt payload count differs from its original record")
             for name, payload in metadata_payloads.items():
                 save(payload, prefix / ("source-" + name), reused=True,
-                     origin_file=name, origin_run=ATTEMPT_RUN,
-                     origin_commit=ATTEMPT_COMMIT, source_artifact_id=ATTEMPT_ARTIFACT)
-            for original in original_captures:
+                     origin_file=name, origin_run=definition["run"],
+                     origin_commit=definition["commit"], source_artifact_id=definition["artifact_id"])
+            inherited_capture_counts = {name: 0 for name in inherited_counts}
+            for original in attempt["captures"]:
+                relative = safe_relative(original["file"])
+                if relative.parts[0] == "historical":
+                    continue
                 copied_file = copied[original["file"]]
                 if any(copied_file[key] != original[key] for key in ("bytes", "sha256")):
-                    raise ValueError("Run18 original capture conflicts with its source file record")
+                    raise ValueError("Previous production capture conflicts with its source file record")
+                if relative.parts[0] == "attempts":
+                    inherited_prefix = next(name for name in inherited_capture_counts
+                        if relative.as_posix().startswith(name + "/"))
+                    inherited_capture_counts[inherited_prefix] += 1
+                    captures.append({**copied_file, **original})
+                    continue
                 captures.append({**original, **copied_file, "reused": True,
-                    "run": ATTEMPT_RUN, "commit": ATTEMPT_COMMIT,
+                    "run": definition["run"], "commit": definition["commit"],
                     "report": (prefix / safe_relative(original["report"])).as_posix(),
                     "classification": "historical failed production attempt: early native window only; not a passing Dex/client/server result",
-                    "provider_identity": "Run18 did not reach the Java probe's provider-instance/code-origin check. Its loader logs and original early captures have their own limited startup scope; no later instance verification is inferred.",
-                    "scope": "Original Run18 early game-window capture before the duplicate-Minecraft-module launch failure. No settled title, later-loader probe, Dex header/controls/model, or joined-server success was reached."})
+                    "provider_identity": definition["provider_scope"],
+                    "scope": definition["capture_scope"]})
+            for retained in inherited:
+                if inherited_capture_counts[retained["directory"]] != retained["captures"]:
+                    raise ValueError("Inherited attempt capture count differs from its original record")
+            retained_attempts.extend(inherited)
             retained_attempts.append({
-                "run": ATTEMPT_RUN, "commit": ATTEMPT_COMMIT, "artifact_id": ATTEMPT_ARTIFACT,
-                "artifact_name": "unyielding-dex-production-evidence-" + ATTEMPT_COMMIT,
-                "audited_original_zip_sha256": ATTEMPT_ZIP_SHA256,
-                "directory": prefix.as_posix(), "files": 19, "captures": 4,
+                "run": definition["run"], "commit": definition["commit"], "artifact_id": definition["artifact_id"],
+                "artifact_name": "unyielding-dex-production-evidence-" + definition["commit"],
+                "audited_original_zip_sha256": definition["zip_sha256"],
+                "directory": prefix.as_posix(), "files": definition["current_files"] + 2,
+                "captures": definition["current_captures"],
                 "runtime_outcome": "failure",
-                "verification": "Independently pinned original Run18 EVIDENCE.json and README.md bytes, followed by every one of its 17 new payload sizes/SHA-256 values. The 17 current-attempt payloads and both source metadata files are retained unchanged; the nested 91-file Run17 copy is not duplicated. The ZIP digest records the independent archive audit, not a new ZIP hash of an extracted download.",
-                "source_metadata_scope": "source-EVIDENCE.json and source-README.md are unchanged complete source metadata. They also reference the nested Run17 history omitted from this subset; that history is retained once at the root historical/run-46550701621 directory.",
-                "scope": "Failed first installed-release attempt, with four original early-window PNGs and actual preparation/runtime/error logs. Minecraft module resolution failed before the client probe, settled title, Dex, or dedicated-server join. No completed cache work was rerun."})
+                "verification": "Independently pinned complete source EVIDENCE.json and README.md bytes, followed by every copied payload size/SHA-256 value. The current-attempt payloads and both source metadata files are retained unchanged. Inherited attempts retain their original paths, records and scopes; the 91-file Run17 history is checked against the separate retained copy without duplication. The ZIP digest records the independent archive audit, not a new ZIP hash of an extracted download.",
+                "source_metadata_scope": "source-EVIDENCE.json and source-README.md are unchanged complete source metadata. They also reference inherited history outside this attempt directory; that history is retained once at the consolidated artifact's root historical/ and attempts/ paths.",
+                "scope": definition["scope"]})
         except Exception as error:
-            errors.append("Historical failed Run18 consolidation incomplete: " + str(error))
+            errors.append("Cumulative previous-production consolidation incomplete: " + str(error))
 
     # Copy only named output types from the current launcher/probe. Build a clean
     # final directory rather than uploading any extra files that happen to exist
@@ -290,7 +359,7 @@ def main():
                 "original_in_game_capture": True, "reused": False,
                 "classification": "current production-attempt original native game-window capture",
                 "capture_method": early_report.get("capture_method"), "desktop_captured": False,
-                "provider_identity": "Established separately by actual provider instance/code origin and loader logs, never inferred from this filename or the pixels alone",
+                "provider_identity": "Requires separate actual provider-instance/code-origin evidence and loader logs. Inspect the reports for whether that observation was reached; it is never inferred from this filename or the pixels alone.",
                 "report": "current/build/production/early-captures.json", "exact_test_jar": JAR,
                 "scope": "Actual mapped window owned by the client Java PID on the fresh hosted display; no desktop, resizing or generated artwork"})
         except Exception as error:
@@ -361,15 +430,18 @@ def main():
     else:
         lines += ["Historical consolidation was incomplete; inspect collection_errors in EVIDENCE.json.", ""]
     if retained_attempts:
-        lines += ["## Failed installed-release attempt retained unchanged", ""]
+        lines += ["## Failed installed-release attempts retained unchanged", ""]
         for attempt in retained_attempts:
             prefix = attempt["directory"]
-            lines += [f"[Run 46810199229]({attempt['run']}) at `{attempt['commit']}` remains **failed**. Its four original early-window captures, 13 other current-attempt payloads and two unchanged source metadata files are retained under `{prefix}/`.", "",
+            original_run_id = attempt["run"].rsplit("/", 1)[-1]
+            lines += [f"[Run {original_run_id}]({attempt['run']}) at `{attempt['commit']}` remains **failed**. Its {attempt['files'] - 2} current-attempt payloads ({attempt['captures']} original captures) and two unchanged source metadata files are retained under `{prefix}/`.", "",
                 attempt["scope"], "", attempt["verification"], "", attempt["source_metadata_scope"], "",
                 f"- [Original failed runtime report]({prefix}/current/build/production/runtime.json)",
                 f"- [Original client failure log]({prefix}/current/build/production/client.log)",
                 f"- [Original early capture index]({prefix}/current/build/production/early-captures.json)",
                 f"- [Unchanged original source manifest]({prefix}/source-EVIDENCE.json)", ""]
+            if attempt["captures"] == 0:
+                lines += ["**No screenshot was produced by this attempt.** Its logs/results describe the failure; images retained from other runs do not cover it.", ""]
     lines += ["## Exact input gaps", "",
               "- Required original Unyielding companion: project `1766517`, file `9598277`; the approved exact artifact returned HTTP 403. This is a limitation of the derived fixture, not an assertion that the original companion is optional.",
               "- EMIAccelerator: project `1542062`, file `8443308`; original exact pin unavailable. See current provenance for the actual recipe-viewer artifact, if present.", "",

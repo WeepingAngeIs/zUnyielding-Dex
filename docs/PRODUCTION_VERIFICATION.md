@@ -187,6 +187,7 @@ the following separated scopes:
 | `current/build/production-provenance.json` | Exact public fixture inputs, substitutions, gaps, side placement and original early-provider configuration identity. |
 | `historical/run-46550701621/` | All 91 original files from the completed Run17 artifact, byte-for-byte, including its 45 images and original nested Run6/Run16 attributions. **Historical development-launcher evidence, not new production proof.** |
 | `attempts/run-46810199229/` | The failed first installed-release attempt: its 17 new payloads, four original early-window captures included, plus two unchanged source metadata files. The nested Run17 copy is not duplicated. |
+| `attempts/run-46811191590/` | The failed second installed-release attempt: its 13 new log/report payloads plus two unchanged source metadata files. **No new screenshot was produced.** |
 
 The early capture helper uses `XGetImage` on the game-owned window itself; it
 never captures the root display/desktop. It uses bounded original pixel dimensions
@@ -271,6 +272,80 @@ nested Run17 copy that is deliberately omitted from this subset. Run17 remains
 present once at the consolidated artifact's root historical path. Current capture
 annotations keep Run18's run, commit, hashes and failed scope; no old PNG is
 relabeled as a new retry result.
+
+### Retained failed installed-release attempt: Run19
+
+[Run 46811191590](https://github.com/WeepingAngeIs/zUnyielding-Dex/actions/runs/46811191590),
+verification commit `c4b2ecca734adb1330f4a71cbabefded8897cb02`, again prepared the
+public fixture and installed runtime successfully. It passed the preceding
+duplicate-Minecraft-module failure point, but the client exited after **30.775
+seconds**, before a settled title or the Java probe.
+
+This time the loader explicitly reported that it could not find
+`drippy_early_window` and disabled early-window provision. The eventual exception
+stack identifies `ImmediateWindowHandler$DummyProvider` and `NoVizFallback`, with
+`GLFW error 65543: GLX: Failed to create context: GLXBadFBConfig`. Both Drippy
+artifacts and FancyMenu remained staged, and the window mixin stack includes
+ThreatenGL. The requested provider name is not reported as successful Drippy
+initialization. Further diagnosis of the service-discovery and graphics failure
+belongs to a later attempt with its own actual observations.
+
+**Run19 produced no new screenshot.** The capture helper recorded zero images and
+the client never reached the probe's provider-instance/product-origin checks,
+later-loader capture, settled title, Dex or dedicated-server join. Run18's four
+retained early screenshots remain Run18 evidence; they cannot illustrate a visual
+success or failure frame from Run19.
+
+The original [artifact 15570819578](https://github.com/WeepingAngeIs/zUnyielding-Dex/actions/runs/46811191590/artifacts/15570819578)
+is **9,781,889 bytes**, SHA-256
+`a3103ca52345a6bf4dd98988d43b9f621728863f800667abeb4dc02256911ff6`.
+Its 123 payload records contain the 91-file Run17 history, the 19 retained Run18
+files, and 13 new Run19 report/log files. The two original top-level metadata files
+have these independently verified identities:
+
+| Original metadata | Bytes | SHA-256 |
+| --- | --- | --- |
+| `EVIDENCE.json` | 176,623 | `f40a79fd28b89e6f052faacd5bce047f13e4ac017a27533431e1b525aae16910` |
+| `README.md` | 6,241 | `13b772a905eed1b5a4980c5806cd303278c292fdda487fd5cd7cc65791be77e5` |
+
+The collector now accepts one independently pinned cumulative artifact through
+`--previous-production build/previous-production-evidence`. For Run19 it verifies
+the exact top-level metadata before copying payloads. The embedded historical
+Run17 records must match the separately retained Run17 copy and are not duplicated.
+Existing `attempts/run-46810199229/` files, source metadata, capture records and
+scope labels keep their paths and original identities. Only Run19's 13 current
+payloads are rebased into `attempts/run-46811191590/`, together with its unchanged
+complete source metadata. This preserves the batch history using one previous
+production-artifact download, without repeated nested copies or an additional
+download step for each failed attempt.
+
+### Correcting the production fixture's service-module filenames
+
+Source and exact-artifact inspection identified a collision in the disposable
+fixture naming. Drippy Early `1390924/8552908` and Mods Optimizer
+`947247/7330072` have neither `module-info.class` nor `Automatic-Module-Name`.
+Their old `cf-1390924-8552908.jar` and `cf-947247-7330072.jar` basenames both
+derive the automatic Java module name `cf`.
+
+The exact [SecureJarHandler 3.0.8 source archive](https://maven.neoforged.net/releases/cpw/mods/securejarhandler/3.0.8/securejarhandler-3.0.8-sources.jar)
+contains the filename conversion in `cpw/mods/jarhandling/JarMetadata.java` and
+the first-entry duplicate-name resolver in `cpw/mods/cl/JarModuleFinder.java`.
+FML 4.0.44 already recognizes Drippy's two early-window service descriptors.
+No fabricated mod descriptor or additional development classpath is needed.
+The collision explains the alternating observations: Run18 showed an early
+window without Mods Optimizer initialization lines, while Run19 initialized
+Mods Optimizer and could not find Drippy. Neither observation alone supplied
+the client probe's authoritative provider-instance hash check.
+
+The production fixture now gives each detected early-service artifact a unique
+`unyielding-fixture-p<project>-f<file>.jar` basename, preserves its exact bytes,
+records its service descriptors and effective module identity, and rejects
+duplicate service-module names on either runtime side. Declared module names
+remain authoritative. Runtime checks find the original baseline artifacts by
+their pinned project/file/size/SHA identity in the prepared provenance. This
+correction is confined to disposable production staging; the old completed
+development fixture and the product JAR are unchanged. The next hosted run must
+still demonstrate that the intended service actually initialized.
 
 ## Reading the result and simple follow-ups
 

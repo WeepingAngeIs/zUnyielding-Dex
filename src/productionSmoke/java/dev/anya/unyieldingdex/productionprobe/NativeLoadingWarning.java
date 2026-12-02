@@ -51,22 +51,22 @@ public final class NativeLoadingWarning {
     private static final String ISSUE_KEY = "fml.modloadingissue.brokenfile.unknown";
     private static final String BUTTON_KEY = "fml.button.continue.launch";
     private static final String CAPTURE = "native-loading-warning-reviewed";
-    private static final String ARTIFACT = "cf-1390924-8552908.jar";
-    private static final String STAGED_PATH = "run-production-client/mods/" + ARTIFACT;
     private static final String ARTIFACT_SHA = "7ea6fd30ccb87a6532c66af5472e7d8dccd1d66da944081fda8050701e232870";
     private static final int ARTIFACT_BYTES = 133978;
     private static final int MAX_PROVENANCE_BYTES = 8 * 1024 * 1024;
     private static final long MAX_WAIT_NANOS = 30_000_000_000L;
 
     private final String previouslyVerifiedProvenanceSha;
+    private final Path previouslyVerifiedArtifact;
     private final Map<String, Object> evidence = new LinkedHashMap<>();
     private long firstReadyPoll, callbackAttempted, callbackReturned, callbackObserved;
     private Path expectedArtifact;
     private boolean artifactVerified, captured, complete;
     private String failure;
 
-    public NativeLoadingWarning(String previouslyVerifiedProvenanceSha) {
+    public NativeLoadingWarning(String previouslyVerifiedProvenanceSha, Path previouslyVerifiedArtifact) {
         this.previouslyVerifiedProvenanceSha = Objects.requireNonNull(previouslyVerifiedProvenanceSha);
+        this.previouslyVerifiedArtifact = Objects.requireNonNull(previouslyVerifiedArtifact).toAbsolutePath().normalize();
     }
 
     public static boolean isLoadingScreen(Screen screen) {
@@ -157,11 +157,14 @@ public final class NativeLoadingWarning {
         Path productJar = ProbeEvidence.explicitPath("productJar");
         require(gameRoot.getFileName().toString().equals("run-production-client")
             && gameRoot.equals(productJar.getParent().getParent()), "Unexpected disposable production client game directory");
-        expectedArtifact = gameRoot.resolve("mods").resolve(ARTIFACT).normalize();
+        expectedArtifact = previouslyVerifiedArtifact;
+        require(expectedArtifact.getParent().equals(gameRoot.resolve("mods")),
+            "The exact provenance-verified early artifact is outside the disposable client mods directory");
         byte[] artifactBytes = readBounded(expectedArtifact, ARTIFACT_BYTES);
         String actualSha = sha256(artifactBytes);
         require(artifactBytes.length == ARTIFACT_BYTES && actualSha.equals(ARTIFACT_SHA), "Original staged artifact bytes do not match the exact reviewed SHA-256");
-        evidence.put("artifact", Map.of("project_id", 1390924, "file_id", 8552908, "staged_path", STAGED_PATH,
+        evidence.put("artifact", Map.of("project_id", 1390924, "file_id", 8552908,
+            "staged_path", "run-production-client/mods/" + expectedArtifact.getFileName().toString(),
             "bytes", artifactBytes.length, "sha256", actualSha, "unchanged_provenance_sha256", provenanceSha));
         artifactVerified = true;
     }
@@ -201,7 +204,8 @@ public final class NativeLoadingWarning {
             if (child instanceof LoadingErrorScreen.LoadingEntryList list) {
                 lists++;
                 entries += list.children().size();
-                if (list.children().size() == 1) mentionsArtifact = list.children().getFirst().getNarration().getString().contains(ARTIFACT);
+                if (list.children().size() == 1) mentionsArtifact = list.children().getFirst().getNarration().getString()
+                    .contains(expectedArtifact.getFileName().toString());
             }
         }
         evidence.put("displayed_warning_entry_count", entries);

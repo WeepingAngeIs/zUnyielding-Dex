@@ -173,22 +173,25 @@ public final class ProductionClientProbe {
         evidence.productClass(DexScreen.class);
         evidence.productClass(PortraitService.class);
         evidence.productClass(ClientProgress.class);
-        verifyBaselineArtifact("cf-511770-8552907.jar", 168632, "f1fcb6cf3cbc7a6055fed0912bf284a7c455a0830de42460943fc5e130072759");
-        verifyBaselineArtifact("cf-1390924-8552908.jar", 133978, "7ea6fd30ccb87a6532c66af5472e7d8dccd1d66da944081fda8050701e232870");
-        verifyBaselineArtifact("cf-367706-8752297.jar", 25912346, "fd0f446c22bb42a0a3ac5cbdcb614abcba5a70f99e2a0cda6556a8efad2859a5");
+        verifyBaselineArtifact(511770, 8552907, 168632, "f1fcb6cf3cbc7a6055fed0912bf284a7c455a0830de42460943fc5e130072759");
+        Path earlyArtifact = verifyBaselineArtifact(1390924, 8552908, 133978, "7ea6fd30ccb87a6532c66af5472e7d8dccd1d66da944081fda8050701e232870");
+        verifyBaselineArtifact(367706, 8752297, 25912346, "fd0f446c22bb42a0a3ac5cbdcb614abcba5a70f99e2a0cda6556a8efad2859a5");
         evidence.immediateProvider();
         evidence.report.put("initial_window", window(minecraft));
         evidence.report.put("pre_entry_portrait_status", ClientRuntime.status());
         evidence.require("no-portrait-generation-before-user-entry", ClientRuntime.status().equals("No portraits requested; cache idle."), ClientRuntime.status());
-        loadingWarning = new NativeLoadingWarning((String) evidence.report.get("prepared_provenance_sha256"));
+        loadingWarning = new NativeLoadingWarning((String) evidence.report.get("prepared_provenance_sha256"), earlyArtifact);
         initialized = true;
         evidence.checkpoint("cold-launch-observing-native-startup");
     }
 
-    private static void verifyBaselineArtifact(String basename, long bytes, String sha) throws IOException {
-        Path file = evidence.productJar.getParent().resolve(basename);
-        evidence.require("baseline-retained-" + basename, ProbeEvidence.regular(file) && Files.size(file) == bytes
-            && ProbeEvidence.sha256(file).equals(sha), Map.of("filename", basename, "bytes", bytes, "sha256", sha));
+    private static Path verifyBaselineArtifact(int projectId, int fileId, long bytes, String sha) throws IOException {
+        Path file = evidence.preparedClientArtifact(projectId, fileId, bytes, sha);
+        evidence.require("baseline-retained-" + projectId + "-" + fileId, ProbeEvidence.regular(file) && Files.size(file) == bytes
+            && ProbeEvidence.sha256(file).equals(sha), Map.of("project_id", projectId, "file_id", fileId,
+                "filename", file.getFileName().toString(), "bytes", bytes, "sha256", sha,
+                "path_basis", "Unique exact-artifact client staged_path in the SHA-identified prepared provenance"));
+        return file;
     }
 
     private static void coldTitle(Minecraft minecraft) throws IOException {
@@ -207,6 +210,12 @@ public final class ProductionClientProbe {
         if (!capture("cold-title-original", "Actual settled title menu with unchanged Drippy/FancyMenu baseline; initial CI fixture GUI scale, not Anya-confirmed")) return;
         evidence.report.put("cold_title_window", window(minecraft));
         evidence.report.put("cold_title_controls", widgets(minecraft.screen));
+        evidence.report.put("selected_client_resource_pack_ids",
+            List.copyOf(minecraft.getResourcePackRepository().getSelectedIds()));
+        evidence.report.put("active_client_resource_pack_stack",
+            minecraft.getResourceManager().listPacks().map(pack -> pack.packId()).toList());
+        evidence.report.put("client_resource_pack_observation_scope",
+            "Read from the actual PackRepository and ResourceManager after the original cold title overlay settled. No selection mutation, reload, synthetic roster assertion, or cache scenario is performed.");
         evidence.check("native-title-screen-reached", true, minecraft.screen.getClass().getName());
         coverage.put("cold_title", "captured actual settled native title screen with FancyMenu installed");
         coldReady = true;

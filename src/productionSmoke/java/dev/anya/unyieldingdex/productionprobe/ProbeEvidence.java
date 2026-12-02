@@ -40,6 +40,7 @@ final class ProbeEvidence {
     final Path productJar;
     final String side;
     private final List<Map<String, Object>> codeSources = new ArrayList<>();
+    private JsonObject preparedProvenance;
 
     ProbeEvidence(String side) throws IOException {
         this.side = side;
@@ -123,10 +124,46 @@ final class ProbeEvidence {
         require("prepared-provenance-present", regular(provenance) && Files.size(provenance) < 16 * 1024 * 1024,
             provenance.getFileName().toString());
         report.put("prepared_provenance_sha256", sha256(provenance));
+        preparedProvenance = JsonParser.parseString(Files.readString(provenance)).getAsJsonObject();
         report.put("active_mods", ModList.get().getMods().stream().map(mod -> Map.of(
             "id", mod.getModId(), "version", mod.getVersion().toString())).toList());
         report.put("heap_bytes", Map.of("maximum", Runtime.getRuntime().maxMemory(),
             "committed", Runtime.getRuntime().totalMemory(), "free_in_committed", Runtime.getRuntime().freeMemory()));
+    }
+
+    /** The launcher's production-only service filenames are provenance, not artifact identity. */
+    Path preparedClientArtifact(int projectId, int fileId, long expectedBytes, String expectedSha) throws IOException {
+        if (!side.equals("client") || preparedProvenance == null) throw new IOException("Prepared client provenance was not verified");
+        var entries = preparedProvenance.getAsJsonArray("manifest_entries");
+        if (entries == null || entries.size() > 2000) throw new IOException("Missing or oversized prepared manifest");
+        JsonObject match = null;
+        for (var value : entries) {
+            JsonObject row = value.getAsJsonObject();
+            if (row.get("project_id").getAsInt() == projectId && row.get("file_id").getAsInt() == fileId) {
+                if (match != null) throw new IOException("Duplicate prepared baseline artifact");
+                match = row;
+            }
+        }
+        if (match == null || !match.get("status").getAsString().equals("resolved")
+            || match.get("bytes").getAsLong() != expectedBytes || !match.get("sha256").getAsString().equals(expectedSha)) {
+            throw new IOException("Prepared baseline identity differs from the exact reviewed project/file/size/SHA");
+        }
+        Path game = productJar.getParent().getParent();
+        Path project = game.getParent();
+        Path found = null;
+        for (var value : match.getAsJsonArray("staged_paths")) {
+            String recorded = value.getAsString();
+            if (!recorded.startsWith("run-production-client/mods/")) continue;
+            Path relative = Path.of(recorded);
+            Path candidate = project.resolve(relative).normalize();
+            if (relative.isAbsolute() || !candidate.getParent().equals(productJar.getParent())
+                || !candidate.getFileName().toString().matches("[A-Za-z0-9._+\\-]+\\.jar") || found != null) {
+                throw new IOException("Ambiguous or unsafe prepared client artifact path");
+            }
+            found = candidate;
+        }
+        if (found == null) throw new IOException("No unique prepared client path for the baseline artifact");
+        return found;
     }
 
     /** Resolve the actual CodeSource through SecureJar's public primary-path API. */
