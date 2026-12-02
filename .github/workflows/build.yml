@@ -141,8 +141,8 @@ jobs:
       - name: Retrieve the immutable original for byte-level scope comparison
         uses: actions/download-artifact@v4
         with:
-          name: unyielding-dex-test-d23e05f40d65e6bd15282dae5410d0d1b2cbc858
-          run-id: 46521807630
+          name: unyielding-dex-test-811bb8fa8eb2263771fe855a653786f9ec882b5f
+          run-id: 46831633356
           github-token: ${{ github.token }}
           path: build/original-dex
       - name: Record exact candidate and unchanged non-UI contents

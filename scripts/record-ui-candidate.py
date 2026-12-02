@@ -13,10 +13,10 @@ if (os.environ.get("GITHUB_ACTIONS") != "true"
         or os.environ.get("GITHUB_REF") != "refs/heads/work/unyielding-dex-0.1.0"
         or Path(os.environ.get("GITHUB_WORKSPACE", "")).resolve() != root):
     raise SystemExit("Only the authorized isolated hosted branch may package the candidate")
-baseline = root / "build/original-dex/unyielding-dex-0.1.0-test.1.jar"
-candidate = root / "build/libs/unyielding-dex-0.1.0-test.2.jar"
-original_sha = "5c0e8a64c011447171cb7758726040e1a27b4472eb61559fd511518e492f3e2f"
-if baseline.stat().st_size != 133738 or hashlib.sha256(baseline.read_bytes()).hexdigest() != original_sha:
+baseline = root / "build/original-dex/unyielding-dex-0.1.0-test.2.jar"
+candidate = root / "build/libs/unyielding-dex-0.1.0-test.3.jar"
+original_sha = "c81115a98003e2ac7b29468e9bc61d3de57500bb56d440f7fb3a50aefb509c7f"
+if baseline.stat().st_size != 134172 or hashlib.sha256(baseline.read_bytes()).hexdigest() != original_sha:
     raise SystemExit("Original artifact identity differs")
 changed, unchanged = [], []
 with zipfile.ZipFile(baseline) as old, zipfile.ZipFile(candidate) as new:
@@ -32,7 +32,7 @@ with zipfile.ZipFile(baseline) as old, zipfile.ZipFile(candidate) as new:
         changed.append({"entry": name,
                         "before_sha256": hashlib.sha256(before).hexdigest() if before is not None else None,
                         "after_sha256": hashlib.sha256(after).hexdigest() if after is not None else None})
-    if not changed or b'0.1.0-test.2' not in new.read("META-INF/neoforge.mods.toml"):
+    if not changed or b'0.1.0-test.3' not in new.read("META-INF/neoforge.mods.toml"):
         raise SystemExit("Expected UI candidate/version change is absent")
 digest = hashlib.sha256(candidate.read_bytes()).hexdigest()
 report = {"schema": 1, "status": "packaged", "filename": candidate.name,
