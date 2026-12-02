@@ -18,6 +18,7 @@ import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.util.FormattedCharSequence;
+import net.neoforged.neoforge.client.event.ScreenEvent;
 import org.lwjgl.glfw.GLFW;
 
 /** Observes actual XTest input; never calls product widgets or mutates their state. */
@@ -27,9 +28,11 @@ final class NativeDexInteractions {
     private final Capture capture;
     private final Map<String, Object> report = new LinkedHashMap<>();
     private final List<Map<String, Object>> actions = new ArrayList<>();
+    private final List<Map<String, Object>> wheelEvents = new ArrayList<>();
     private int scaleIndex, step, requestSequence, pendingId, resizeTicks;
     private boolean acknowledged, compactResizing;
-    private long requestStarted;
+    private long requestStarted, acknowledgedAt;
+    private int acknowledgedTicks;
     private String pendingDigest, expectedSelection;
     private List<String> firstRows;
 
@@ -38,6 +41,8 @@ final class NativeDexInteractions {
         this.capture = capture;
         report.put("scope", "Real XTest mouse hits, wheel events and literal search typing through the installed packaged candidate. Reflection only reads layout/selection/scroll state; it never writes fields or invokes product callbacks.");
         report.put("inputs", actions);
+        report.put("wheel_events", wheelEvents);
+        report.put("input_settle_policy", "One native input per sequence; retain wheel pointer on its viewport and observe at least500ms plus three client ticks after acknowledgment before assessing state. No event replay or callback substitute.");
         report.put("audible_narration", "not tested; Linux narrator unavailable in prior fixture");
         report.put("anya_actual_settings", "unknown; observed CI GUI2 and compact GUI3 only");
         evidence.report.put("native_ui_interactions", report);
@@ -191,7 +196,7 @@ final class NativeDexInteractions {
 
     private boolean input(Minecraft minecraft, String name, String operation, Supplier<Map<String, Object>> target,
                           String text, int wheel, boolean shift) throws IOException {
-        if (acknowledged) return true;
+        if (acknowledged) return ++acknowledgedTicks >= 3 && System.nanoTime() - acknowledgedAt >= 500_000_000L;
         if (pendingId == 0) {
             pendingId = ++requestSequence;
             if (pendingId > 80) throw new IllegalStateException("Native input count exceeds its bound");
@@ -223,7 +228,24 @@ final class NativeDexInteractions {
         actions.add(Map.of("request_id", pendingId, "phase", scaleIndex == 0 ? "gui2" : "compact-gui3",
             "step", step, "acknowledgment", ack));
         acknowledged = true;
-        return true;
+        acknowledgedAt = System.nanoTime(); acknowledgedTicks = 0;
+        return false;
+    }
+
+    void observeWheel(ScreenEvent.MouseScrolled event, String phase, boolean canceled) {
+        if (!(event.getScreen() instanceof DexScreen screen) || wheelEvents.size() >= 80) return;
+        var observed = new LinkedHashMap<String, Object>();
+        observed.put("phase", phase); observed.put("canceled_at_observer", canceled);
+        observed.put("request_id", pendingId); observed.put("step", step);
+        observed.put("scale", scaleIndex == 0 ? "gui2" : "compact-gui3");
+        observed.put("mouse_x", event.getMouseX()); observed.put("mouse_y", event.getMouseY());
+        observed.put("delta_x", event.getScrollDeltaX()); observed.put("delta_y", event.getScrollDeltaY());
+        observed.put("page_at_observer", integer(screen, "page"));
+        observed.put("detail_scroll_at_observer", integer(screen, "detailScroll"));
+        observed.put("rows_top", integer(screen, "rowsTop"));
+        observed.put("detail_top", integer(screen, "detailTop"));
+        observed.put("scope", "Read-only NeoForge scroll-event observation; no cancellation, rerouting, callback invocation or field writes");
+        wheelEvents.add(observed);
     }
 
     private void advance() { step++; pendingId = 0; acknowledged = false; }

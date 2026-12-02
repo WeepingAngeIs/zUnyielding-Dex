@@ -181,11 +181,15 @@ def main():
                 key(character, False)
         if request.get("shift") is True:
             key("Shift_L", False)
-        # Park below the controls so original captures do not acquire a hover
-        # tooltip from test navigation. No click is made at the parking point.
-        move(attributes.width - 3, attributes.height - 3)
-        report.update(outcome="events-sent", events_sent=True,
-                      cursor_parked_local_pixels=[attributes.width - 3, attributes.height - 3])
+        # Keep wheel input over its actual viewport until the Java probe observes
+        # handling. Moving immediately can race deferred native scroll delivery.
+        # Other actions park below controls to avoid navigation hover tooltips.
+        if operation == "scroll":
+            report["cursor_retained_at_scroll_target"] = True
+        else:
+            move(attributes.width - 3, attributes.height - 3)
+            report["cursor_parked_local_pixels"] = [attributes.width - 3, attributes.height - 3]
+        report.update(outcome="events-sent", events_sent=True)
     except Exception as error:
         report["errors"].append(type(error).__name__ + ": " + str(error)[:350])
     finally:

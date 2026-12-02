@@ -32,10 +32,12 @@ import net.minecraft.client.multiplayer.resolver.ServerAddress;
 import net.minecraft.network.chat.Component;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.fml.loading.FMLEnvironment;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RenderFrameEvent;
+import net.neoforged.neoforge.client.event.ScreenEvent;
 import org.lwjgl.glfw.GLFW;
 
 /** One cold release-launch flow through the real keyboard opener and visible controls. */
@@ -81,6 +83,18 @@ public final class ProductionClientProbe {
     private static final Map<String, Object> nativePauseReturn = new LinkedHashMap<>();
 
     private ProductionClientProbe() {}
+
+    @SubscribeEvent(priority = EventPriority.LOWEST, receiveCanceled = true)
+    public static void wheelBefore(ScreenEvent.MouseScrolled.Pre event) {
+        if (ProductionProbe.side("client") && nativeUi != null)
+            nativeUi.observeWheel(event, "pre-lowest", event.isCanceled());
+    }
+
+    @SubscribeEvent
+    public static void wheelAfterUnhandled(ScreenEvent.MouseScrolled.Post event) {
+        if (ProductionProbe.side("client") && nativeUi != null)
+            nativeUi.observeWheel(event, "post-unhandled", false);
+    }
 
     private static void ensureEvidence() throws IOException {
         if (evidence != null) return;

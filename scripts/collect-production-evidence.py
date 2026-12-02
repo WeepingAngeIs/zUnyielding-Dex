@@ -119,6 +119,19 @@ PRODUCTION_ATTEMPTS = (
      "capture_classification": "historical incomplete test.2 startup: two original early-window frames only",
      "capture_scope": "Two actual game-window originals from Run25; no corrected-header or mouse/scrolling proof. Passing Run23 and Run17 history remains separately attributed.",
      "provider_scope": "Run25 did not reach the independent Java provider-instance check; do not infer its successful later initialization from early pixels or the passing prior run."},
+    {"run": f"https://github.com/{REPOSITORY}/actions/runs/46833848650",
+     "commit": "c6ef027a2e17480c287f656e9780110e47bba3fd", "artifact_id": 15581658432,
+     "zip_sha256": "e9c286f047e89514ee992999370a5ff2bb09f54d17359942b29dbb52608455ed",
+     "metadata": {
+         "EVIDENCE.json": (803873, "4b1ddb0bef244ea2a84383499467bedff2f22686ca51d17c09d6dda834f935f0"),
+         "README.md": (30232, "f7d0e957211b11ad80b3e12eb52bb351263a5c760a307083d8e1d218eff26c1c"),
+     },
+     "current_files": 70, "current_captures": 38, "total_files": 437,
+     "inherited_directories": ["attempts/run-46810199229", "attempts/run-46811191590", "attempts/run-46812604678", "attempts/run-46816056820", "attempts/run-46818320133", "attempts/run-46820798124", "attempts/run-46833114149"],
+     "scope": "Partial test.2 UI run: installed production startup/provider and actual dedicated join passed. GUI2 original pixels show the corrected header below FancyMenu. Native pointer clicks selected Ivysaur and changed Next/Previous pages. The first native list-wheel attempt did not change the page; the helper had parked the pointer after sending it, and no in-client scroll-event trace existed. The cause was not established. Compact scale, remaining controls and positive scrolling coverage were not reached.",
+     "capture_classification": "historical partial test.2 UI: corrected GUI2 header and native click results; wheel check failed",
+     "capture_scope": "All38 original Run26 captures retain exact candidate/run attribution. The GUI2 header is readable; the stopped frame is not a scrolling pass. No compact-scale claim is made.",
+     "provider_scope": "Run26 verified the actual Drippy provider, both baseline Drippy artifacts/FancyMenu, exact test.2 class origins, real production launch and actual client/server TCP join."},
 )
 JAR = {"file": "unyielding-dex-0.1.0-test.2.jar", "bytes": 134172,
        "sha256": "c81115a98003e2ac7b29468e9bc61d3de57500bb56d440f7fb3a50aefb509c7f"}

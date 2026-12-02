@@ -51,8 +51,8 @@ GUI scale 2 at 1024 × 768 and compact GUI scale 3 at 960 × 720 each exercise S
 Next/Previous, list wheel down/up, Type and Shift-click reversal, Pause/Resume and
 the native Bulbasaur model. Compact mode additionally exercises overflowing
 detail scrolling down/up and real mouse Close. The pointer is moved to a neutral
-location after each action so test navigation does not add hover tooltips to
-the original captures. Audible narration, native title-menu mouse navigation,
+location after click/text actions; wheel input remains over its real viewport
+until the result is observed. Original captures are not edited to remove UI. Audible narration, native title-menu mouse navigation,
 all form/shiny variants and every biome condition are outside this narrow run.
 
 Results are only established by the completed workflow's reports and original
@@ -90,3 +90,18 @@ failure logs remain in the consolidated batch. No UI result is claimed for it.
 The continuation changes only the probe's exact dependency range to test.2 and
 checks that descriptor before installing/launching the runtime. The product JAR
 and its hash remain unchanged. No previously passing cache matrix is repeated.
+
+Run 26 (`46833848650`, verification commit
+`c6ef027a2e17480c287f656e9780110e47bba3fd`) reached the real joined world and Dex.
+Its original GUI-scale-2 header is readable below FancyMenu, and native row,
+Next and Previous clicks passed. Its first list-wheel attempt did not change
+the page. XTest recorded delivery and then moved the pointer away; without a
+client scroll-event trace this does not establish why scrolling failed.
+
+The next probe continuation retains the pointer over the wheel viewport and
+waits at least 500 ms and three client ticks after each input acknowledgment.
+Read-only NeoForge scroll-event observers record coordinates, deltas and observed
+cancellation state. They do not cancel events, call Dex callbacks or write its
+state. A single input sequence is sent once; the same expected product outcomes
+remain required. The frozen test.2 product is unchanged, and Run 26 stays in the
+batch with its actual partial scope.
