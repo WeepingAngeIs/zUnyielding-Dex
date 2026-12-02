@@ -94,7 +94,9 @@ public final class NativeOriginOnboarding {
         if (firstReadyPoll == 0) firstReadyPoll = System.nanoTime();
         pollCount++;
         if (System.nanoTime() - firstReadyPoll > MAX_WAIT_NANOS) {
-            return fail("Native onboarding did not receive confirmed completion within 60 seconds after readiness");
+            return fail(serverConfirmed
+                ? "NeoOrigins confirmed its choices, but its native picker or completion capture did not finish within 60 seconds after readiness"
+                : "Native onboarding did not receive server-confirmed completion within 60 seconds after readiness");
         }
         try {
             loadReadMethods();

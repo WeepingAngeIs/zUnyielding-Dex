@@ -78,6 +78,19 @@ PRODUCTION_ATTEMPTS = (
      "capture_classification": "historical incomplete production attempt: original early/later loading, native prompt continuation and settled title; no client-world or Dex image",
      "capture_scope": "Original Run21 client-owned window/framebuffer evidence for its recorded startup, FancyMenu/Xaero prompt or settled-title scenario. Its welcome-before image catches a partial transition, not a clear full-modal/close-X view; native handler metadata records the dismissal and Run20 retains a clear full modal. The actual server TCP-login result is separate headless evidence with no screenshot. The client still lacked a completed joined-world/Dex observation when the memory guard ended the attempt.",
      "provider_scope": "Run21 retained the verified actual drippy_early_window provider and exact staged product JAR identity. The settled-title milestone passed; this does not imply that the later client-world join or Dex entry completed."},
+    {"run": f"https://github.com/{REPOSITORY}/actions/runs/46818320133",
+     "commit": "5357fe459b8dc683c11cfbddb9fbfaffad8a1d71", "artifact_id": 15575151499,
+     "zip_sha256": "b9991ba4671bfd327bba3419a779f28202c8345f711cae9261f4fbc36e6f581c",
+     "metadata": {
+         "EVIDENCE.json": (497924, "1b2b7ce12d19a0e19e2c202dd6106f1572eb5283727571c21730bb6de056f862"),
+         "README.md": (23468, "dfd9bed10d0c33cc3a0f390c5a7bff69d80d6426f3378b32476ec39a76fa0c09"),
+     },
+     "current_files": 55, "current_captures": 35, "total_files": 275,
+     "inherited_directories": ["attempts/run-46810199229", "attempts/run-46811191590", "attempts/run-46812604678", "attempts/run-46816056820"],
+     "scope": "Failed fifth installed-release attempt with 35 original captures. Settled title and the client's actual TCP world join passed; the dedicated server separately passed 15 headless checks. Human/Nitwit native choices were server-confirmed, but PauseScreen blocked the onboarding helper's final screen-clear completion gate. Final client native-progress/channel assertions and Ctrl+J Dex entry/header/controls/model were not reached. The additional hosted swap step was ready; that is separate headless preparation, not a passing game flow.",
+     "capture_classification": "historical failed production attempt: original startup/title, actual joined-world Origins choices and blocking PauseScreen; no Dex image",
+     "capture_scope": "Original Run22 game-window/framebuffer evidence with actual scenarios and dimensions. The client truly joined the TCP world and native Origins choices were confirmed. The file named production-native-origin-complete.png actually records PauseScreen; it is not proof of the helper's completed screen-clear gate. Dex entry and its final native readiness assertions remain unperformed.",
+     "provider_scope": "Run22 verified the actual Drippy provider and exact packaged product under installed-release entrypoints. This startup identity and actual TCP join do not imply successful onboarding completion or Dex entry."},
 )
 JAR = {"file": "unyielding-dex-0.1.0-test.1.jar", "bytes": 133738,
        "sha256": "5c0e8a64c011447171cb7758726040e1a27b4472eb61559fd511518e492f3e2f"}

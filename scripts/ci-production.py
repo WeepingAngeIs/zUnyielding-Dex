@@ -136,7 +136,44 @@ def properties(side):
             "-Dunyieldingdex.productionProbe.provenance=" + str(ROOT / "build/production-provenance.json")]
 
 
-def wait_until(predicate, seconds, stage, processes):
+def focus_once(client, marker_name, ack_name, milestone, report):
+    actions = report.setdefault("native_focus_actions", {})
+    if milestone in actions:
+        raise RuntimeError("Native focus is limited to one attempt per genuine milestone: " + milestone)
+    ready_path, ack_path = EVIDENCE / marker_name, EVIDENCE / ack_name
+    if not ready_path.is_file() or ready_path.is_symlink() or ack_path.exists() or ack_path.is_symlink():
+        raise RuntimeError("Native focus requires a real fresh milestone marker and new acknowledgment")
+    marker = ready_path.read_bytes()
+    if len(marker) > 1024 * 1024:
+        raise RuntimeError("Native focus readiness marker exceeds its bound")
+    ready_digest = hashlib.sha256(marker).hexdigest()
+    remaining = DEADLINE - time.monotonic()
+    if remaining <= 1:
+        raise RuntimeError("Runtime deadline reached before native focus: " + milestone)
+    action = {"ready_marker": marker_name, "ready_sha256": ready_digest,
+              "acknowledgment": ack_name, "attempted": True,
+              "scope": "One native focus-only request for the PID-owned game window; no key/mouse event or UI-success assertion"}
+    actions[milestone] = action
+    atomic_json(OUT / "runtime.json", report)
+    result = subprocess.run([sys.executable, str(ROOT / "scripts/production-native-input.py"),
+        "--focus-only", "--pid", str(client.pid), "--ready", str(ready_path), "--ack", str(ack_path)],
+        cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+        timeout=min(20, remaining), check=False)
+    (OUT / (milestone + "-native-focus.log")).write_text(result.stdout)
+    ack = load(ack_path) or {}
+    verified = (result.returncode == 0 and ack.get("action") == "native-x11-focus-only"
+                and ack.get("outcome") == "focused" and ack.get("focus_verified") is True
+                and ack.get("events_sent") is False and ack.get("keys") == []
+                and ack.get("owner_pid") == client.pid and ack.get("pid") == client.pid
+                and ack.get("commit") == os.environ.get("GITHUB_SHA")
+                and ack.get("ready_marker", {}).get("sha256") == ready_digest)
+    action.update(helper_exit_code=result.returncode, focus_verified=verified, events_sent=ack.get("events_sent"))
+    atomic_json(OUT / "runtime.json", report)
+    if not verified:
+        raise RuntimeError("Native focus-only milestone did not verify: " + milestone)
+
+
+def wait_until(predicate, seconds, stage, processes, on_poll=None):
     end = min(DEADLINE, time.monotonic() + seconds)
     low = 0
     next_sample = 0.0
@@ -147,6 +184,8 @@ def wait_until(predicate, seconds, stage, processes):
         for label, process in processes:
             if process.poll() is not None:
                 raise RuntimeError(label + " exited before " + stage + "; exit=" + str(process.returncode))
+        if on_poll is not None:
+            on_poll()
         if time.monotonic() >= next_sample:
             row = sample(stage)
             next_sample = time.monotonic() + 5
@@ -294,6 +333,8 @@ def main() -> int:
                 stop(capture, "early_capture")
         observe_early_captures(report, capture, client.pid)
         atomic_json(OUT / "runtime.json", report)
+        focus_once(client, "production-client-cold-ready.json", "production-client-cold-focus.json",
+                   "cold-title", report)
         available = sample("client_title_before_server")["host_kib"]
         combined = available.get("MemAvailable", 0) + available.get("SwapFree", 0)
         report["server_start_capacity_gate"] = {"available_plus_swap_kib": combined, "required_kib": 3584 * 1024}
@@ -310,10 +351,33 @@ def main() -> int:
         server_report = wait_until(server_ready, 420, "matching_server_start", [("client", client), ("server", server)])
         if server_report.get("status") != "passed":
             raise RuntimeError("Matching derived server did not pass packaged startup")
+        report["matching_remote_join"] = "server_ready_verifying_native_focus"
+        focus_once(client, "production-server.json", "production-client-before-connect-focus.json",
+                   "before-connect", report)
         report["matching_remote_join"] = "server_ready_waiting_native_join"
         atomic_json(OUT / "runtime.json", report)
+        late_focus_attempted = False
+        def recover_confirmed_join_pause():
+            nonlocal late_focus_attempted
+            if late_focus_attempted:
+                return
+            request = load(EVIDENCE / "production-client-join-focus-ready.json")
+            if request is None:
+                return
+            if (request.get("status") != "ready" or request.get("passed") is not True
+                    or request.get("product_sha256") != PRODUCT_SHA
+                    or request.get("joined_actual_tcp") is not True
+                    or request.get("origins_server_confirmed") is not True
+                    or request.get("screen") != "net.minecraft.client.gui.screens.PauseScreen"
+                    or not all(isinstance(request.get(key), bool) for key in ("minecraft_window_active", "glfw_focused"))
+                    or not any(request.get(key) is False for key in ("minecraft_window_active", "glfw_focused"))):
+                raise RuntimeError("Unreviewed late-focus request; no native focus attempt made")
+            late_focus_attempted = True
+            focus_once(client, "production-client-join-focus-ready.json", "production-client-join-focus.json",
+                       "confirmed-joined-pause", report)
         entry = wait_until(lambda: load(EVIDENCE / "production-client-entry-ready.json") or report_final(),
-                           240, "native_remote_join", [("client", client), ("server", server)])
+                           240, "native_remote_join", [("client", client), ("server", server)],
+                           on_poll=recover_confirmed_join_pause)
         if entry.get("status") != "ready":
             raise RuntimeError("Native joined entry did not become ready: " + entry.get("status", "unknown"))
         report["matching_remote_join"] = "joined_probe_entry_ready"

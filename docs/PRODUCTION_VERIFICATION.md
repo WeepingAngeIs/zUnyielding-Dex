@@ -190,6 +190,7 @@ the following separated scopes:
 | `attempts/run-46811191590/` | The failed second installed-release attempt: its 13 new log/report payloads plus two unchanged source metadata files. **No new screenshot was produced.** |
 | `attempts/run-46812604678/` | The incomplete third installed-release attempt: 41 new payloads, including 27 original captures, plus two unchanged source metadata files. Actual packaged product/provider identity passed; the Xaero update prompt blocked the settled-title milestone. |
 | `attempts/run-46816056820/` | The incomplete fourth installed-release attempt: 50 new payloads, including 31 original startup/prompt/title captures, plus two unchanged source metadata files. Server-side TCP login passed separately; a host memory guard stopped the client before completed world/Dex evidence. |
+| `attempts/run-46818320133/` | The failed fifth installed-release attempt: 55 new payloads, including 35 original captures, plus two unchanged source metadata files. Actual client TCP join and native Origins choices were observed; PauseScreen blocked the helper's final completion gate before Dex entry. |
 
 The early capture helper uses `XGetImage` on the game-owned window itself; it
 never captures the root display/desktop. It uses bounded original pixel dimensions
@@ -469,6 +470,73 @@ that run's report confirms it. The swapfile itself is never included in evidence
 this preparation is headless and has no screenshot. Run21's incomplete client
 join remains unchanged in the retained history.
 
+### Retained failed installed-release attempt: Run22
+
+[Run 46818320133](https://github.com/WeepingAngeIs/zUnyielding-Dex/actions/runs/46818320133),
+verification commit `5357fe459b8dc683c11cfbddb9fbfaffad8a1d71`, reached the genuine
+cold-title milestone at **214.905 seconds** and then observed the client actually
+joining its matched disposable TCP world. The explicit
+`client-joined-real-tcp-server` check passed, and the client report records
+`actual_tcp_join_observed=true`. This is new client-side joined-world evidence,
+separate from Run21's earlier server-only login observation.
+
+The native Origins UI selected Human and Nitwit through its visible callbacks.
+The report records both native choices and `server_confirmed_completion=true`.
+The client briefly had no screen, then entered `PauseScreen`; that screen remained
+when the onboarding helper's final screen-clear condition timed out. The retained
+generic error says completion was not confirmed, but the structured report also
+preserves the already confirmed choices. These observations are kept together:
+the actual selection/confirmation succeeded, while the helper's complete
+onboarding-to-Dex flow did not.
+
+The client report finished **failed**, with 28 passed checks and one failed check,
+at stage `ONBOARDING`. The helper was entered through native progress/channel
+readiness gates, but the explicit post-onboarding checks
+`authoritative-native-progress-synchronized` and
+`optional-server-channel-negotiated` were **not executed**. They are not added to
+the passed-check count or inferred from the helper's partial progress. Native
+Ctrl+J entry and the Dex header, controls, rendered-model and final flow checks
+were also not reached.
+
+The dedicated server separately passed all **15 headless checks**, including real
+TCP login, `memory_connection=false`, and `dex_reply_channel=true`. Its native
+Bulbasaur progress observation was `UNSEEN`. These are server-side reports with
+**no screenshot**; they remain distinct from the failed client continuation.
+The runtime harness stopped after **512.518 seconds**, with the original error
+`Native joined entry did not become ready: failed`.
+
+The **35 new original captures** comprise 24 X11 native-window images and eleven
+Minecraft framebuffers: two later loading overlays, four native startup-prompt
+images, a settled title, Human and Nitwit selection screens, and two PauseScreen
+frames. In particular, the unchanged filename
+`runtime/production-native-origin-complete.png` records an actual **PauseScreen**;
+its name does not prove that the helper's final completion gate passed. The
+original `production-stopped-current-screen.png` records that same blocking screen
+at the failure stage. All screen class, timing and GUI metadata remain attached.
+
+Hosted memory preparation was independently **ready**: a fixed 4 GiB file yielded
+**4,194,300 KiB** of observed additional enabled swap, with the existing swap,
+10 GiB client / 3 GiB server heaps and runtime guards retained. Its report and
+workflow step passed preparation only. It is headless, has no screenshot and does
+not turn the later failed onboarding flow into a successful game test. No cache
+matrix or live/user installation was exercised.
+
+The exact [artifact 15575151499](https://github.com/WeepingAngeIs/zUnyielding-Dex/actions/runs/46818320133/artifacts/15575151499)
+is **38,052,004 bytes**, SHA-256
+`b9991ba4671bfd327bba3419a779f28202c8345f711cae9261f4fbc36e6f581c`.
+Its 275 payload records include 220 inherited files and 55 new Run22 files. The
+collector preserves all older paths and adds the 55 originals plus two unchanged
+source metadata files under `attempts/run-46818320133/`:
+
+| Original metadata | Bytes | SHA-256 |
+| --- | --- | --- |
+| `EVIDENCE.json` | 497,924 | `1b2b7ce12d19a0e19e2c202dd6106f1572eb5283727571c21730bb6de056f862` |
+| `README.md` | 23,468 | `dfd9bed10d0c33cc3a0f390c5a7bff69d80d6426f3378b32476ec39a76fa0c09` |
+
+The original archive's 107,892,891 uncompressed bytes remain below the 160 MiB
+collection bound. Earlier startup, prompt, headless and cache evidence remains
+attributed to its original run, with no duplicate nested history or relabeled PNGs.
+
 #### Run20 missing artwork and observed memory
 
 Within the original Run20 artifact, `current/build/production/client.log` reports
@@ -545,6 +613,24 @@ write the welcome setting or replace a screen. Xaero's inspected No branch does
 not update or download either map mod. These native-handler/widget activations
 are labeled as programmatic, separately from the external XTest Ctrl+J Dex entry.
 The settled-title report also records actual used, committed and maximum heap.
+
+### Native focus before joining and returning to the world
+
+Run22 exposed a fixture ordering problem: the first native focus operation was
+inside the Ctrl+J helper, whose entry-ready gate required a screen-free world.
+An unfocused pause therefore blocked the fixture before it could restore focus.
+The continuation makes one PID-verified focus-only request after the real cold
+title and another after dedicated readiness. Native ConnectScreen waits for the
+second atomic acknowledgement and for Minecraft and GLFW to observe focus.
+These operations send no key or mouse event and do not establish Dex entry.
+
+Server-confirmed origin choices now advance into a separate bounded return-to-world
+stage. If the exact vanilla pause menu remains, the probe captures it and can
+request one further focus operation only for an actually joined, confirmed and
+unfocused client. With focus observed, it invokes at most one visible native
+Back to Game callback, then observes and captures the same TCP world. The cause
+of the original focus loss remains unknown; `pauseOnLostFocus` is unchanged.
+Only the subsequent existing native Ctrl+J operation may establish the Dex opener.
 
 ## Reading the result and simple follow-ups
 

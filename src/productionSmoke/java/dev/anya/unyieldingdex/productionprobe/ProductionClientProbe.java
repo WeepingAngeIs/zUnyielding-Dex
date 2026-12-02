@@ -29,10 +29,12 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.ConnectScreen;
 import net.minecraft.client.gui.screens.DisconnectedScreen;
+import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.multiplayer.resolver.ServerAddress;
+import net.minecraft.network.chat.Component;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -45,7 +47,7 @@ import org.lwjgl.glfw.GLFW;
 @EventBusSubscriber(modid = ProductionProbe.ID, value = Dist.CLIENT)
 public final class ProductionClientProbe {
     private enum Stage {
-        COLD_TITLE, WAIT_SERVER, CONNECTING, ONBOARDING, WAIT_ENTRY, DEX_OPEN,
+        COLD_TITLE, WAIT_SERVER, CONNECTING, ONBOARDING, RETURN_TO_WORLD, WAIT_ENTRY, DEX_OPEN,
         NEXT_PAGE, PREVIOUS_PAGE, TYPE_FILTER, SEARCH, MODEL, PAUSE, RESUME,
         DETAILS, AUTO_SCALE, SMALL_SCALE, CLOSE, FINISH, STOPPING, DONE
     }
@@ -56,6 +58,7 @@ public final class ProductionClientProbe {
     private static boolean initialized;
     private static boolean coldReady;
     private static boolean joined;
+    private static Object joinedConnection;
     private static boolean entrySignalWritten;
     private static boolean stopIncomplete;
     private static String stopReason;
@@ -79,6 +82,12 @@ public final class ProductionClientProbe {
     private static long observedEntryNanos;
     private static boolean actionDone;
     private static long titleSettledSince;
+    private static long beforeConnectFocusSince;
+    private static long returnedWorldSince;
+    private static boolean nativePauseSeen;
+    private static boolean nativePauseInputAttempted;
+    private static boolean lateFocusRequested;
+    private static final Map<String, Object> nativePauseReturn = new LinkedHashMap<>();
 
     private ProductionClientProbe() {}
 
@@ -127,6 +136,11 @@ public final class ProductionClientProbe {
                 default -> 30_000L;
             };
             if ((System.nanoTime() - stageStarted) / 1_000_000L > limit) {
+                if (stage == Stage.RETURN_TO_WORLD) {
+                    stop(true, "Native origin choices are server-confirmed; return to the joined world remained blocked for "
+                        + limit + " ms with screen=" + className(minecraft.screen) + " and focus=" + focus(minecraft));
+                    return;
+                }
                 stop(stage == Stage.WAIT_SERVER, "Timed out in " + stage + " after " + limit + " ms");
                 return;
             }
@@ -139,6 +153,7 @@ public final class ProductionClientProbe {
                 case WAIT_SERVER -> waitServer(minecraft);
                 case CONNECTING -> connected(minecraft);
                 case ONBOARDING -> onboarding(minecraft);
+                case RETURN_TO_WORLD -> returnToWorld(minecraft);
                 case WAIT_ENTRY -> entry(minecraft);
                 case DEX_OPEN -> dexOpened(minecraft);
                 case NEXT_PAGE -> nextPage(minecraft);
@@ -253,6 +268,21 @@ public final class ProductionClientProbe {
             stop(true, "Matching installed-release dedicated server did not produce a passing readiness report");
             return;
         }
+        var focusAck = evidence.readSignal("production-client-before-connect-focus.json");
+        if (focusAck == null) return;
+        evidence.report.put("before_connect_focus_input", focusAck);
+        if (!validFocusAck(focusAck)) {
+            stop(true, "The bounded native focus-only operation before connection did not verify this client window");
+            return;
+        }
+        if (beforeConnectFocusSince == 0) beforeConnectFocusSince = System.nanoTime();
+        evidence.report.put("before_connect_observed_focus", focus(minecraft));
+        if (!focused(minecraft)) {
+            if (System.nanoTime() - beforeConnectFocusSince > 5_000_000_000L) {
+                stop(true, "X11 focus-only acknowledgement was received, but the client did not observe both Minecraft and GLFW focus within five seconds");
+            }
+            return;
+        }
         evidence.require("matching-packaged-dedicated-ready", server.has("product_sha256")
             && ProductionProbe.PRODUCT_SHA.equals(server.get("product_sha256").getAsString()), "Readiness report identifies the same exact retained product JAR");
         String address = System.getProperty(ProductionProbe.PREFIX + "connect", "");
@@ -273,6 +303,7 @@ public final class ProductionClientProbe {
         evidence.require("client-joined-real-tcp-server", !minecraft.getConnection().getConnection().isMemoryConnection()
             && !minecraft.hasSingleplayerServer(), "Actual native network connection; no in-memory or integrated-server fallback");
         joined = true;
+        joinedConnection = minecraft.getConnection();
         evidence.report.put("joined_window", window(minecraft));
         coverage.put("joined_server", "actual loopback TCP world joined; optional native data handshake still being checked");
         enter(Stage.ONBOARDING);
@@ -284,7 +315,101 @@ public final class ProductionClientProbe {
         var result = ORIGINS.poll(minecraft, label -> capture(label, "Actual native NeoOrigins onboarding in the disposable joined-server fixture; visible widget callbacks only"));
         evidence.report.put("native_origins", result.evidence());
         if (result.failed()) { stop(false, String.valueOf(result.evidence().get("detail"))); return; }
-        if (!result.complete() || minecraft.screen != null) return;
+        if (!result.complete()) return;
+        // Keep confirmed onboarding distinct from a subsequent vanilla pause/focus interruption.
+        // Do not repoll its confirmation deadline after it has actually completed.
+        enter(Stage.RETURN_TO_WORLD);
+    }
+
+    private static void returnToWorld(Minecraft minecraft) throws IOException {
+        if (minecraft.getOverlay() != null || minecraft.player == null || minecraft.level == null
+            || minecraft.getConnection() == null) return;
+        evidence.report.put("native_pause_return", nativePauseReturn);
+        nativePauseReturn.put("current_screen", className(minecraft.screen));
+        nativePauseReturn.put("observed_focus", focus(minecraft));
+        nativePauseReturn.put("pause_on_lost_focus", minecraft.options.pauseOnLostFocus);
+        nativePauseReturn.put("origins_already_confirmed", true);
+        nativePauseReturn.put("scope", "Only the actual vanilla PauseScreen after confirmed native onboarding; at most one visible Back to Game callback. No forced screen change or pause-option mutation. Focus-loss cause is not inferred.");
+        if (lateFocusRequested) {
+            var retry = evidence.readSignal("production-client-join-focus.json");
+            if (retry == null) return;
+            nativePauseReturn.put("late_focus_input", retry);
+            if (!validFocusAck(retry)) {
+                stop(true, "Native origins are confirmed, but the single focus-only retry did not verify the paused client window");
+                return;
+            }
+        }
+        if (minecraft.screen != null && minecraft.screen.getClass() == PauseScreen.class) {
+            returnedWorldSince = 0;
+            nativePauseSeen = true;
+            nativePauseReturn.put("pause_seen", true);
+            nativePauseReturn.put("pause_window", window(minecraft));
+            nativePauseReturn.put("visible_controls", widgets(minecraft.screen));
+            if (!capture("native-pause-before-return", "Original actual vanilla Game Menu after confirmed NeoOrigins onboarding; focus and unchanged pause option are recorded separately")) return;
+            if (!focused(minecraft)) {
+                if (!lateFocusRequested) {
+                    evidence.write("production-client-join-focus-ready.json", Map.of(
+                        "schema", 1, "status", "ready", "passed", true,
+                        "product_sha256", ProductionProbe.PRODUCT_SHA, "joined_actual_tcp", joined,
+                        "origins_server_confirmed", true, "screen", minecraft.screen.getClass().getName(),
+                        "minecraft_window_active", minecraft.isWindowActive(),
+                        "glfw_focused", glfwFocused(minecraft)));
+                    lateFocusRequested = true;
+                    nativePauseReturn.put("one_late_focus_retry_requested", true);
+                    evidence.checkpoint("confirmed-origins-waiting-for-native-pause-focus");
+                }
+                return;
+            }
+            if (nativePauseInputAttempted) return;
+            String wanted = Component.translatable("menu.returnToGame").getString();
+            Button back = null;
+            for (var child : minecraft.screen.children()) {
+                if (child instanceof Button button && button.visible && button.active
+                    && button.getMessage().getString().equals(wanted) && button.getWidth() > 0 && button.getHeight() > 0
+                    && button.getX() >= 0 && button.getY() >= 0
+                    && button.getX() + button.getWidth() <= minecraft.screen.width
+                    && button.getY() + button.getHeight() <= minecraft.screen.height) {
+                    if (back != null) throw new IllegalStateException("More than one visible active native Back to Game button");
+                    back = button;
+                }
+            }
+            evidence.require("native-pause-back-to-game-actionable", back != null,
+                "Unique visible active vanilla menu.returnToGame button, within the actual GUI bounds and with both native focus observations true");
+            nativePauseReturn.put("action", Map.of("label_key", "menu.returnToGame", "label", back.getMessage().getString(),
+                "class", back.getClass().getName(), "x", back.getX(), "y", back.getY(),
+                "width", back.getWidth(), "height", back.getHeight(),
+                "method", "net.minecraft.client.gui.components.Button.onPress()"));
+            nativePauseInputAttempted = true;
+            nativePauseReturn.put("native_callback_attempted", true);
+            nativePauseReturn.put("focus_before_callback", focus(minecraft));
+            evidence.checkpoint("native-pause-back-to-game-attempted");
+            long begin = System.nanoTime();
+            back.onPress();
+            nativePauseReturn.put("native_callback_returned", true);
+            nativePauseReturn.put("callback_millis", (System.nanoTime() - begin) / 1_000_000.0);
+            nativePauseReturn.put("screen_immediately_after_callback", className(minecraft.screen));
+            evidence.checkpoint("native-pause-back-to-game-returned");
+            return;
+        }
+        if (minecraft.screen != null || !focused(minecraft)) {
+            returnedWorldSince = 0;
+            return;
+        }
+        if (returnedWorldSince == 0) returnedWorldSince = System.nanoTime();
+        if (System.nanoTime() - returnedWorldSince < 500_000_000L) return;
+        if (nativePauseSeen) {
+            if (!capture("native-pause-returned", "Original actual screen-free joined world after the observed vanilla pause; report distinguishes native Back to Game input from any automatic return after focus")) return;
+            evidence.require("native-pause-return-retained-tcp-world", minecraft.getConnection() == joinedConnection
+                && !minecraft.getConnection().getConnection().isMemoryConnection() && !minecraft.hasSingleplayerServer(),
+                "The same actual joined client connection remains after the vanilla pause transition");
+            nativePauseReturn.put("observed_return_to_world", true);
+            nativePauseReturn.put("return_scope", nativePauseInputAttempted
+                ? "Observed focused screen-free world after the one native Back to Game callback"
+                : "Observed focused screen-free world without a probe Back to Game callback");
+        } else {
+            nativePauseReturn.put("pause_seen", false);
+            nativePauseReturn.put("return_scope", "Native onboarding returned to a focused screen-free world; no pause callback needed");
+        }
         evidence.require("authoritative-native-progress-synchronized", ClientProgress.isSynchronized(),
             "The unchanged packaged product observed Cobblemon's real client sync; the probe never marks it synchronized");
         evidence.require("optional-server-channel-negotiated", ClientData.supported(),
@@ -293,6 +418,26 @@ public final class ProductionClientProbe {
         if (!capture("joined-server-ready", "Actual joined dedicated-server world after native onboarding; disposable CI player, no existing player data")) return;
         coverage.put("joined_server", "actual dedicated TCP join, native Cobblemon progress sync, and optional Dex channel observed");
         enter(Stage.WAIT_ENTRY);
+    }
+
+    private static boolean validFocusAck(com.google.gson.JsonObject ack) {
+        return ack.has("action") && ack.get("action").getAsString().equals("native-x11-focus-only")
+            && ack.has("outcome") && ack.get("outcome").getAsString().equals("focused")
+            && ack.has("focus_verified") && ack.get("focus_verified").getAsBoolean()
+            && ack.has("events_sent") && !ack.get("events_sent").getAsBoolean()
+            && ack.has("owner_pid") && ack.get("owner_pid").getAsLong() == ProcessHandle.current().pid();
+    }
+
+    private static boolean glfwFocused(Minecraft minecraft) {
+        return GLFW.glfwGetWindowAttrib(minecraft.getWindow().getWindow(), GLFW.GLFW_FOCUSED) == GLFW.GLFW_TRUE;
+    }
+
+    private static boolean focused(Minecraft minecraft) {
+        return minecraft.isWindowActive() && glfwFocused(minecraft);
+    }
+
+    private static Map<String, Object> focus(Minecraft minecraft) {
+        return Map.of("minecraft_window_active", minecraft.isWindowActive(), "glfw_focused", glfwFocused(minecraft));
     }
 
     private static void entry(Minecraft minecraft) throws IOException {
