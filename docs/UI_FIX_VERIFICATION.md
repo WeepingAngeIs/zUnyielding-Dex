@@ -105,3 +105,47 @@ cancellation state. They do not cancel events, call Dex callbacks or write its
 state. A single input sequence is sent once; the same expected product outcomes
 remain required. The frozen test.2 product is unchanged, and Run 26 stays in the
 batch with its actual partial scope.
+
+## Passing native-input verification: Run 27
+
+[Run 27](https://github.com/WeepingAngeIs/zUnyielding-Dex/actions/runs/46835880181)
+at `5d36e6c254a8d44de749c42284815a585706b021` passed with the same frozen test.2 JAR.
+All25 actual native UI actions and6 observed wheel events produced their required
+state changes. GUI2 at1024×768 and compact GUI3 at960×720 both put the header at
+physicalY48; original pixels show it clear below the retained FancyMenu toolbar.
+Compact detail scrolling exposed the final line and reverse scrolling restored
+the top. There were210 passing client check records and15 passing headless
+server checks. The actual production TCP join and Drippy provider passed.
+
+Artifact `15583510431` contains43 current original PNGs and223 retained originals,
+with514 indexed payloads, no collection errors, and all439 prior-archive files
+retained byte-for-byte. Its ZIP is79,410,656bytes, SHA-256
+`0b38a5ff94bb90548552f6c47a417972e91d818e838bb254039048bcc6117031`.
+
+## One uncovered startup profile
+
+Run27 started with saved GUI2 and changed to GUI3 after Dex was already open.
+The focused continuation uses `--profile cold-gui3`: a fresh synthetic options
+file has GUI3 before the client JVM starts. The existing public derived pack,
+both Drippy artifacts, FancyMenu, exact packaged test.2 JAR and production
+entrypoints remain identical. No user options/configuration are imported.
+
+The probe observes the configured setting on every client tick and records
+actual window/scale snapshots at startup, title, joined world and first Ctrl+J
+Dex opening. It does not resize the window or mutate the GUI scale. FancyMenu
+may use its own title-screen scale; the configured GUI3 option and actual Dex
+scale are checked independently. Requested launcher dimensions are not assumed
+to override the early provider's actual window size.
+
+Only the first native search-field mouse hit/typing, visible Bulbasaur model and
+Close hit are exercised. Original first-open and model frames are captured.
+The completed25-action mouse/wheel suite and cache/restart/reload matrix are
+retained without rerun. The cold-start and input-signal timings keep their
+shared-host/helper-scheduling scope; no isolated Dex microbenchmark is claimed.
+
+The continuation changes only CI/probe/documentation, not product bytes.
+Its outcome is established by its own completed reports and original captures;
+this section does not predeclare a pass. The cumulative artifact retains the
+complete pinned Run27 archive. Its total byte bound rises to256MiB solely to
+accommodate the already179.5MB uncompressed history plus one focused profile
+attempt; the32MiB per-file bound and privacy allowlist are unchanged.

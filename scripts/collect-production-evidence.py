@@ -132,12 +132,30 @@ PRODUCTION_ATTEMPTS = (
      "capture_classification": "historical partial test.2 UI: corrected GUI2 header and native click results; wheel check failed",
      "capture_scope": "All38 original Run26 captures retain exact candidate/run attribution. The GUI2 header is readable; the stopped frame is not a scrolling pass. No compact-scale claim is made.",
      "provider_scope": "Run26 verified the actual Drippy provider, both baseline Drippy artifacts/FancyMenu, exact test.2 class origins, real production launch and actual client/server TCP join."},
+    {"run": f"https://github.com/{REPOSITORY}/actions/runs/46835880181",
+     "commit": "5d36e6c254a8d44de749c42284815a585706b021", "artifact_id": 15583510431,
+     "zip_sha256": "0b38a5ff94bb90548552f6c47a417972e91d818e838bb254039048bcc6117031",
+     "metadata": {
+         "EVIDENCE.json": (952135, "96750d0ec1173fe90e5bbc48ce562ed056296fd90a9fcbd04be4bd600b8b3c90"),
+         "README.md": (33651, "aacc19dd2ee8b4b45ccecd2f15484ba147d8bd1925a169d88349cca91355639a"),
+     },
+     "current_files": 75, "current_captures": 43, "total_files": 514,
+     "inherited_directories": ["attempts/run-46810199229", "attempts/run-46811191590", "attempts/run-46812604678", "attempts/run-46816056820", "attempts/run-46818320133", "attempts/run-46820798124", "attempts/run-46833114149", "attempts/run-46833848650"],
+     "runtime_outcome": "success",
+     "classification": "historical passing test.2 production UI and native-input verification",
+     "scope": "Passing frozen test.2 installed-release run: actual cold startup, Drippy provider, dedicated TCP join and native Ctrl+J. GUI2 at1024x768 and in-session resized GUI3 at960x720 passed25 native mouse/text actions, with6 observed real wheel events and expected state changes. Original pixels confirm the reserved header inset and compact detail scrolling. This evidence did not start cold with GUI3 already saved in the profile.",
+     "capture_classification": "historical passing test.2 GUI2 and resized-compact UI originals",
+     "capture_scope": "All43 original Run27 captures remain unaltered at their original commit and candidate hash. Header, model, native Next and compact detail scroll scenarios are actual rendered evidence. The15 headless server checks and build/archive comparisons have no screenshots. The current run must separately establish a saved-GUI3 cold first-open result.",
+     "provider_scope": "Run27 independently verified the actual drippy_early_window provider and exact JAR, retained both Drippy artifacts and FancyMenu, exact test.2 class origins and real production client/server entrypoints."},
 )
 JAR = {"file": "unyielding-dex-0.1.0-test.2.jar", "bytes": 134172,
        "sha256": "c81115a98003e2ac7b29468e9bc61d3de57500bb56d440f7fb3a50aefb509c7f"}
 SOURCE_COMMIT = "811bb8fa8eb2263771fe855a653786f9ec882b5f"
 MAX_FILE_BYTES = 32 * 1024 * 1024
-MAX_TOTAL_BYTES = 192 * 1024 * 1024
+# Run27 already contains179.5MB of unchanged history. Keep that complete batch
+# plus this focused profile attempt within a fixed256MiB budget; per-file bounds
+# and strict payload/privacy allowlists remain unchanged.
+MAX_TOTAL_BYTES = 256 * 1024 * 1024
 SECRET_MARKERS = re.compile(rb"(?:github_pat_[A-Za-z0-9_]{30,}|gh[pousr]_[A-Za-z0-9]{30,}|-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----|Authorization:\s*Bearer\s+[^\s]{20,})", re.IGNORECASE)
 
 

@@ -81,6 +81,9 @@ public final class ProductionClientProbe {
     private static boolean nativePauseInputAttempted;
     private static boolean lateFocusRequested;
     private static final Map<String, Object> nativePauseReturn = new LinkedHashMap<>();
+    private static final Map<String, Object> coldProfile = new LinkedHashMap<>();
+    private static final Map<String, Object> coldProfileWindows = new LinkedHashMap<>();
+    private static int coldProfileTicks;
 
     private ProductionClientProbe() {}
 
@@ -123,6 +126,11 @@ public final class ProductionClientProbe {
             Minecraft minecraft = Minecraft.getInstance();
             if (stage == Stage.STOPPING) { stageTicks++; finishStop(minecraft); return; }
             if (!initialized) initialize(minecraft);
+            if (ProductionProbe.coldGui3Profile()) {
+                if (minecraft.options.guiScale().get() != 3)
+                    throw new IllegalStateException("Saved GUI3 option changed during cold-profile flow; no corrective mutation attempted");
+                coldProfile.put("client_ticks_observed_at_saved_scale", ++coldProfileTicks);
+            }
             stageTicks++;
             observeScreen(minecraft);
             if (stage == Stage.STOPPING) { finishStop(minecraft); return; }
@@ -176,6 +184,19 @@ public final class ProductionClientProbe {
 
     private static void initialize(Minecraft minecraft) throws Exception {
         evidence.runtimeIdentity();
+        String profile = System.getProperty(ProductionProbe.PREFIX + "profile", "native-ui");
+        evidence.require("recognized-production-profile", Set.of("native-ui", "cold-gui3").contains(profile), profile);
+        if (ProductionProbe.coldGui3Profile()) {
+            coldProfile.put("name", "cold-gui3");
+            coldProfile.put("scope", "Fresh disposable options file saved at GUI3 before the client JVM starts. First native Dex opening without a probe GUI-scale mutation or window resize. Not a new mouse/wheel or cache matrix.");
+            coldProfile.put("snapshots", coldProfileWindows);
+            coldProfile.put("probe_gui_scale_mutations", 0);
+            coldProfile.put("probe_window_resizes", 0);
+            evidence.report.put("startup_profile", coldProfile);
+            observeColdProfile(minecraft, "initial-client");
+            coverage.put("controls", "pending first search-field mouse hit/typing and Close at the saved startup scale");
+            coverage.put("scrolling", "not repeated; retain passing Run27 native wheel evidence");
+        }
         evidence.require("physical-client", FMLEnvironment.dist == Dist.CLIENT, FMLEnvironment.dist.name());
         evidence.require("disposable-client-directory", minecraft.gameDirectory.toPath().toRealPath()
             .equals(evidence.productJar.getParent().getParent().toRealPath()), "Exact staged product JAR belongs to the running disposable client directory");
@@ -195,6 +216,13 @@ public final class ProductionClientProbe {
         startupPrompts = new NativeStartupPrompts(evidence);
         initialized = true;
         evidence.checkpoint("cold-launch-observing-native-startup");
+    }
+
+    private static void observeColdProfile(Minecraft minecraft, String milestone) {
+        if (!ProductionProbe.coldGui3Profile()) return;
+        var observed = window(minecraft);
+        coldProfileWindows.put(milestone, observed);
+        evidence.require("cold-gui3-saved-option-" + milestone, minecraft.options.guiScale().get() == 3, observed);
     }
 
     private static Path verifyBaselineArtifact(int projectId, int fileId, long bytes, String sha) throws IOException {
@@ -234,6 +262,7 @@ public final class ProductionClientProbe {
         if (System.nanoTime() - titleSettledSince < 3_000_000_000L) return;
         if (!capture("cold-title-original", "Actual settled title menu with unchanged Drippy/FancyMenu baseline; initial CI fixture GUI scale, not Anya-confirmed")) return;
         evidence.report.put("cold_title_window", window(minecraft));
+        observeColdProfile(minecraft, "settled-title");
         evidence.report.put("cold_title_controls", widgets(minecraft.screen));
         long committedHeap = Runtime.getRuntime().totalMemory();
         long freeHeap = Runtime.getRuntime().freeMemory();
@@ -300,6 +329,7 @@ public final class ProductionClientProbe {
         joined = true;
         joinedConnection = minecraft.getConnection();
         evidence.report.put("joined_window", window(minecraft));
+        observeColdProfile(minecraft, "joined-world");
         coverage.put("joined_server", "actual loopback TCP world joined; optional native data handshake still being checked");
         enter(Stage.ONBOARDING);
     }
@@ -470,12 +500,23 @@ public final class ProductionClientProbe {
         dex(minecraft);
         if (stageTicks < 12) return;
         evidence.report.put("dex_initial_window", window(minecraft));
+        observeColdProfile(minecraft, "first-dex-open");
         nativeUi = new NativeDexInteractions(evidence, ProductionClientProbe::capture);
         enter(Stage.NATIVE_UI);
     }
 
     private static void nativeUi(Minecraft minecraft) throws Exception {
         if (!nativeUi.poll(minecraft)) return;
+        if (ProductionProbe.coldGui3Profile()) {
+            coverage.put("controls", "First native search hit/typing at the saved GUI3 startup scale independently produced Bulbasaur; actual Close returned to the same joined world. Run27's broader input matrix is retained, not repeated.");
+            coverage.put("scrolling", "not repeated; passing actual wheel evidence remains attributed to Run27");
+            coverage.put("model", "Actual normal Bulbasaur model READY on first cold-profile Dex opening; no restart/reload/cache matrix repeated");
+            coverage.put("header_occlusion", "First native GUI3 opening after cold startup retains the physical48-pixel inset and compact controls without an in-session scale change; original pixels require visual review");
+            coldProfile.put("status", "passed");
+            observeColdProfile(minecraft, "returned-to-world");
+            enter(Stage.FINISH);
+            return;
+        }
         coverage.put("controls", "Actual XTest mouse hits and literal typing at GUI2 and compact GUI3 independently changed row selection, page, type, search and pause/resume state; actual Close returned to the joined world");
         coverage.put("scrolling", "Actual mouse wheel paged the species list down and up at both scales, and scrolled the overflowing compact detail viewport down and back without changing the species page");
         coverage.put("model", "Actual normal Bulbasaur portrait READY in both original model captures; no warm/reload/full-roster cache matrix repeated");
@@ -489,7 +530,9 @@ public final class ProductionClientProbe {
         evidence.report.put("matching_server_connection", server);
         evidence.require("server-independently-observed-client-join", server.has("passed") && server.get("passed").getAsBoolean(),
             "Separate dedicated process reports native TCP login and negotiated Dex reply channel");
-        evidence.report.put("gui_scope", "GUI2 at1024x768 and compact GUI3 at960x720 with real mouse hits and wheel scrolling. Actual sizes/clamps are attached to each original capture. None is claimed to be Anya's ordinary GUI setting.");
+        evidence.report.put("gui_scope", ProductionProbe.coldGui3Profile()
+            ? "GUI3 saved before cold client launch, with actual dimensions/scales recorded at loading, title, joined world and first Dex opening. No runtime scale/window correction. Not Anya's ordinary-setting confirmation, and not a repeat of Run27's GUI2/compact input matrix."
+            : "GUI2 at1024x768 and compact GUI3 at960x720 with real mouse hits and wheel scrolling. Actual sizes/clamps are attached to each original capture. None is claimed to be Anya's ordinary GUI setting.");
         long laterLoaderCaptures = completedCaptures.stream().filter(label -> label.startsWith("later-loader-")).count();
         evidence.report.put("completed_later_loader_capture_count", laterLoaderCaptures);
         evidence.report.put("functional_checks_passed", !evidence.checks.isEmpty()

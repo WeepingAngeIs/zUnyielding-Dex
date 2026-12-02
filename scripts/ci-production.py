@@ -128,9 +128,10 @@ def stop(process, label, graceful=False):
     CLEANUP.append(record)
 
 
-def properties(side):
+def properties(side, profile):
     game = CLIENT if side == "client" else SERVER
     return ["-Dunyieldingdex.productionProbe=true", "-Dunyieldingdex.productionProbe.side=" + side,
+            "-Dunyieldingdex.productionProbe.profile=" + profile,
             "-Dunyieldingdex.productionProbe.evidence=" + str(EVIDENCE),
             "-Dunyieldingdex.productionProbe.productJar=" + str(game / "mods/unyielding-dex-0.1.0-test.2.jar"),
             "-Dunyieldingdex.productionProbe.provenance=" + str(ROOT / "build/production-provenance.json")]
@@ -249,7 +250,9 @@ def main() -> int:
     global DEADLINE
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--deadline-seconds", type=int, default=1500)
+    parser.add_argument("--profile", choices=("native-ui", "cold-gui3"), default="native-ui")
     args = parser.parse_args()
+    gui_scale = 3 if args.profile == "cold-gui3" else 2
     DEADLINE = time.monotonic() + min(1500, max(30, args.deadline_seconds))
     clock = ROOT / ".ci-verification-start"
     if clock.is_file():
@@ -257,8 +260,11 @@ def main() -> int:
     report = {"schema": 1, "status": "running", "errors": [], "tested_commit": os.environ.get("GITHUB_SHA"),
               "run_id": os.environ.get("GITHUB_RUN_ID"), "product_sha256": PRODUCT_SHA,
               "launch_mode": "official installed-release packaged JARs",
-              "scope": "Packaged UI candidate: actual native mouse hits and scrolling at GUI2 and compact GUI3. Passing cold-start/cache/coexistence evidence is retained with original scope, not rerun as a matrix.",
-              "actual_user_gui_scale": "unknown", "fixture_options": {"gui_scale": 2, "window": [1000, 700]},
+              "scope": ("One uncovered startup profile: GUI3 saved before cold client launch, then first native Ctrl+J opening and first search hit. No in-session scale/window mutation. Run27's passing UI matrix and earlier cache evidence are retained, not repeated."
+                        if args.profile == "cold-gui3" else "Packaged UI candidate: actual native mouse hits and scrolling at GUI2 and compact GUI3. Passing cold-start/cache/coexistence evidence is retained with original scope, not rerun as a matrix."),
+              "profile": args.profile,
+              "actual_user_gui_scale": "unknown", "fixture_options": {"gui_scale": gui_scale, "requested_launcher_resolution": [1000, 700],
+                  "dimension_scope": "Actual provider/window dimensions are recorded by the client; requested launcher dimensions are not assumed to be honored."},
               "budgets": {"job_seconds": 2700, "evidence_reserve_seconds": 180, "runtime_cap_seconds": 1500,
                           "cold_title_seconds": 720, "server_start_seconds": 420, "joined_probe_seconds": 300,
                           "client_heap_mib": 10240, "server_heap_mib": 3072},
@@ -289,12 +295,16 @@ def main() -> int:
             if hashlib.sha256(product.read_bytes()).hexdigest() != PRODUCT_SHA:
                 raise RuntimeError("Exact tested packaged product changed before launch")
         provenance = load(ROOT / "build/production-provenance.json")
-        options = ["version:3955", "guiScale:2", "renderDistance:2", "simulationDistance:5", "maxFps:60",
+        options = ["version:3955", "guiScale:" + str(gui_scale), "renderDistance:2", "simulationDistance:5", "maxFps:60",
                    "enableVsync:false", "graphicsMode:1", "narrator:0", "soundCategory_master:0.0",
                    "onboardAccessibility:false", "lang:en_us", "tutorialStep:none", "joinedFirstServer:true",
                    "hideBundleTutorial:true", "skipMultiplayerWarning:true",
                    "resourcePacks:" + json.dumps(provenance.get("resource_pack_order", ["vanilla", "mod_resources"]))]
         (CLIENT / "options.txt").write_text("\n".join(options) + "\n")
+        report["startup_profile"] = {"name": args.profile, "saved_gui_scale": gui_scale,
+            "options_written_before_jvm": True,
+            "synthetic_options_sha256": hashlib.sha256((CLIENT / "options.txt").read_bytes()).hexdigest(),
+            "origin": "Generated disposable CI options only; no user profile or private configuration imported"}
         (SERVER / "eula.txt").write_text("eula=true\n")
         (SERVER / "server.properties").write_text("\n".join([
             "server-ip=127.0.0.1", "server-port=25575", "online-mode=false", "enforce-secure-profile=false",
@@ -309,7 +319,7 @@ def main() -> int:
         report["cold_cache_before_launch"] = {"path": "run-production-client/cache/unyieldingdex", "existed": False}
         atomic_json(OUT / "runtime.json", report)
         sample("before_client")
-        command = ["java", "-Xms512M", "-Xmx10G"] + properties("client") + [
+        command = ["java", "-Xms512M", "-Xmx10G"] + properties("client", args.profile) + [
             "-Dunyieldingdex.productionProbe.connect=127.0.0.1:25575",
         ] + launch["client"]["jvm_arguments"] + [launch["client"]["main_class"]] + launch["client"]["game_arguments"]
         if any("forgeclientdev" in argument or argument.startswith("-Dproduction=") for argument in command):
@@ -341,7 +351,7 @@ def main() -> int:
         if combined < 3584 * 1024:
             report["matching_remote_join"] = "incomplete_capacity_gate"
             raise RuntimeError("Matching derived server not started: client-title host headroom below3.5GiB including free swap")
-        command = ["java", "-Xms512M", "-Xmx3G"] + properties("server") + ["@" + launch["server"]["argument_file"], "nogui"]
+        command = ["java", "-Xms512M", "-Xmx3G"] + properties("server", args.profile) + ["@" + launch["server"]["argument_file"], "nogui"]
         server = start(command, SERVER, "server", stdin=True)
         report["matching_remote_join"] = "server_starting"
         atomic_json(OUT / "runtime.json", report)

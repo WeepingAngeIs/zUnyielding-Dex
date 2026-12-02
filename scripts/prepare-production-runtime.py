@@ -176,7 +176,8 @@ def main() -> int:
         DEADLINE = min(DEADLINE, time.monotonic() + max(0, 2520 - (time.time() - float(clock.read_text().strip()))))
     report = {"schema": 1, "status": "preparing", "game_version": "1.21.1", "neoforge_version": "21.1.249",
               "java_major_version": 21, "installer_runs": [], "errors": [], "launch_kind": "official_installed_release",
-              "product_rebuilt": False, "actual_user_gui_scale": "unknown", "fixture_gui_scales_planned": [2, 3],
+              "product_rebuilt": False, "actual_user_gui_scale": "unknown", "fixture_gui_scales_supported": [2, 3],
+              "fixture_gui_scale_selection": "Runtime profile selects synthetic saved options before client launch; preparation does not mutate a running client's GUI scale.",
               "scope": "Approved public derived fixture, synthetic offline loopback identity, no user installation or account",
               "privacy": "Only scoped logs, hashes, results and original captures are evidence; no downloaded assets, credentials, worlds or player files"}
     try:

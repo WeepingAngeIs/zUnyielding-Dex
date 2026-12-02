@@ -202,8 +202,8 @@ jobs:
       - name: Preserve passing production baseline and earlier attempts
         uses: actions/download-artifact@v4
         with:
-          name: unyielding-dex-production-evidence-c6ef027a2e17480c287f656e9780110e47bba3fd
-          run-id: 46833848650
+          name: unyielding-dex-production-evidence-5d36e6c254a8d44de749c42284815a585706b021
+          run-id: 46835880181
           github-token: ${{ github.token }}
           path: build/previous-production-evidence
       - name: Compile only the separate production probe
@@ -222,13 +222,13 @@ jobs:
         id: hosted_swap
         timeout-minutes: 3
         run: python3 scripts/prepare-hosted-swap.py
-      - name: Packaged UI candidate with actual mouse hits and scrolling
+      - name: First Dex opening from a saved GUI3 cold profile
         id: production_runtime
         timeout-minutes: 26
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
           ALSOFT_DRIVERS: 'null'
-        run: xvfb-run -a -s '-screen 0 1920x1080x24' python3 scripts/ci-production.py --deadline-seconds 1500
+        run: xvfb-run -a -s '-screen 0 1920x1080x24' python3 scripts/ci-production.py --deadline-seconds 1500 --profile cold-gui3
       - name: Consolidate original production and historical evidence
         if: always()
         env:

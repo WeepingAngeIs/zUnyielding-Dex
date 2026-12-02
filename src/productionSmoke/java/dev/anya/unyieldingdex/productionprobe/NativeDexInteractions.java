@@ -29,6 +29,7 @@ final class NativeDexInteractions {
     private final Map<String, Object> report = new LinkedHashMap<>();
     private final List<Map<String, Object>> actions = new ArrayList<>();
     private final List<Map<String, Object>> wheelEvents = new ArrayList<>();
+    private final boolean coldProfile = ProductionProbe.coldGui3Profile();
     private int scaleIndex, step, requestSequence, pendingId, resizeTicks;
     private boolean acknowledged, compactResizing;
     private long requestStarted, acknowledgedAt;
@@ -44,11 +45,18 @@ final class NativeDexInteractions {
         report.put("wheel_events", wheelEvents);
         report.put("input_settle_policy", "One native input per sequence; retain wheel pointer on its viewport and observe at least500ms plus three client ticks after acknowledgment before assessing state. No event replay or callback substitute.");
         report.put("audible_narration", "not tested; Linux narrator unavailable in prior fixture");
-        report.put("anya_actual_settings", "unknown; observed CI GUI2 and compact GUI3 only");
+        report.put("anya_actual_settings", "unknown; only the explicitly recorded disposable CI settings are observed");
+        report.put("profile", coldProfile ? "cold-gui3" : "native-ui");
+        if (coldProfile) {
+            report.put("scope", "First native Ctrl+J opening from a fresh profile saved at GUI3 before launch. No GUI-scale mutation or window resize by the probe; one real search-field hit/typing and one Close hit. Run27's mouse/wheel matrix is retained, not repeated.");
+            report.put("probe_gui_scale_mutations", 0);
+            report.put("probe_window_resizes", 0);
+        }
         evidence.report.put("native_ui_interactions", report);
     }
 
     boolean poll(Minecraft minecraft) throws Exception {
+        if (coldProfile) return pollColdProfile(minecraft);
         String phase = scaleIndex == 0 ? "gui2" : "compact-gui3";
         report.put("current_phase", phase);
         report.put("step", step);
@@ -194,6 +202,63 @@ final class NativeDexInteractions {
         return false;
     }
 
+    private boolean pollColdProfile(Minecraft minecraft) throws Exception {
+        report.put("current_phase", phase());
+        report.put("step", step);
+        // After the actual Close hit, require the real world; do not reopen or replace the screen.
+        if (step == 3 && pendingId > 0) {
+            if (!input(minecraft, "close", "click", () -> target(button(screen(minecraft), "Close")), "", 0, false)) return false;
+            evidence.require("cold-gui3-native-close-returns-to-world", minecraft.screen == null && minecraft.level != null,
+                "Actual mouse Close returned to the same joined world at the startup GUI setting");
+            evidence.require("cold-gui3-native-input-count", actions.size() == 2, actions.size());
+            report.put("status", "passed");
+            report.put("completed_native_inputs", actions.size());
+            return true;
+        }
+        DexScreen screen = screen(minecraft);
+        if (minecraft.options.guiScale().get() != 3 || minecraft.getWindow().getGuiScale() != 3)
+            throw new IllegalStateException("Saved GUI3 profile did not reach native Dex at actual GUI3; no scale correction attempted");
+        switch (step) {
+            case 0 -> {
+                firstRows = rowNames(screen);
+                evidence.require("cold-gui3-first-open-has-visible-roster", firstRows.size() >= 2 && firstRows.size() <= 12, firstRows);
+                layout(minecraft, phase());
+                report.put("first_open_window", window(minecraft));
+                if (!capture.take("profile-cold-gui3-first-open", "First actual Ctrl+J Dex opening from the GUI3 profile saved before cold launch; no runtime scale change or window resize, no Dex mouse action yet")) return false;
+                advance();
+            }
+            case 1 -> {
+                if (!input(minecraft, "search-bulbasaur", "text", () -> target(search(screen)), "bulbasaur", 0, false)) return false;
+                evidence.require("cold-gui3-first-search-hit", search(screen).getValue().equals("bulbasaur")
+                    && screen.getFocused() == search(screen) && rows(screen).size() == 1
+                    && selected(screen).id().equals("cobblemon:bulbasaur"), rowNames(screen));
+                advance();
+            }
+            case 2 -> {
+                var species = selected(screen);
+                var form = species.forms().getFirst();
+                var request = new PortraitRequest(species.id(), form.name(), form.aspects(), false);
+                var service = ClientRuntime.portraits();
+                var body = ClientData.report(species.id());
+                if (service.status(request) == PortraitService.Status.MISSING) throw new IllegalStateException("Actual Bulbasaur artwork missing");
+                if (service.status(request) != PortraitService.Status.READY || !List.of("OK", "HIDDEN").contains(body.status())) return false;
+                evidence.require("cold-gui3-first-model-ready", service.metrics().rendered() > 0,
+                    "Actual native model reached READY in the first cold-profile Dex session");
+                report.put("cold-gui3_model", Map.of("species", species.id(), "form", form.name(), "shiny", false,
+                    "status", service.status(request).name(), "metrics", service.metrics(),
+                    "spawn_status", body.status(), "spawn_note", body.note()));
+                layout(minecraft, phase());
+                if (!capture.take("profile-cold-gui3-model", "Saved-GUI3 cold profile: first native search hit/typing produced Bulbasaur, actual model READY and real server visibility reply; no runtime resize or scale mutation")) return false;
+                advance();
+            }
+            case 3 -> input(minecraft, "close", "click", () -> target(button(screen, "Close")), "", 0, false);
+            default -> throw new IllegalStateException("Unknown cold GUI3 profile step " + step);
+        }
+        return false;
+    }
+
+    private String phase() { return coldProfile ? "cold-gui3" : scaleIndex == 0 ? "gui2" : "compact-gui3"; }
+
     private boolean input(Minecraft minecraft, String name, String operation, Supplier<Map<String, Object>> target,
                           String text, int wheel, boolean shift) throws IOException {
         if (acknowledged) return ++acknowledgedTicks >= 3 && System.nanoTime() - acknowledgedAt >= 500_000_000L;
@@ -205,7 +270,7 @@ final class NativeDexInteractions {
             request.put("product_sha256", ProductionProbe.PRODUCT_SHA);
             request.put("commit", System.getenv("GITHUB_SHA")); request.put("run_id", System.getenv("GITHUB_RUN_ID"));
             request.put("pid", ProcessHandle.current().pid()); request.put("request_id", pendingId);
-            request.put("name", (scaleIndex == 0 ? "gui2-" : "compact-gui3-") + name);
+            request.put("name", phase() + "-" + name);
             request.put("screen", screen(minecraft).getClass().getName()); request.put("window", window(minecraft));
             Map<String, Object> actualTarget = target.get();
             if (Boolean.FALSE.equals(actualTarget.get("visible")) || Boolean.FALSE.equals(actualTarget.get("active")))
@@ -225,7 +290,7 @@ final class NativeDexInteractions {
             && ack.get("focus_verified").getAsBoolean() && ack.get("owner_pid").getAsLong() == ProcessHandle.current().pid()
             && ack.has("pointer_at_target_verified") && ack.get("pointer_at_target_verified").getAsBoolean()
             && ack.get("request_sha256").getAsString().equals(pendingDigest), ack);
-        actions.add(Map.of("request_id", pendingId, "phase", scaleIndex == 0 ? "gui2" : "compact-gui3",
+        actions.add(Map.of("request_id", pendingId, "phase", phase(),
             "step", step, "acknowledgment", ack));
         acknowledged = true;
         acknowledgedAt = System.nanoTime(); acknowledgedTicks = 0;
@@ -237,7 +302,7 @@ final class NativeDexInteractions {
         var observed = new LinkedHashMap<String, Object>();
         observed.put("phase", phase); observed.put("canceled_at_observer", canceled);
         observed.put("request_id", pendingId); observed.put("step", step);
-        observed.put("scale", scaleIndex == 0 ? "gui2" : "compact-gui3");
+        observed.put("scale", phase());
         observed.put("mouse_x", event.getMouseX()); observed.put("mouse_y", event.getMouseY());
         observed.put("delta_x", event.getScrollDeltaX()); observed.put("delta_y", event.getScrollDeltaY());
         observed.put("page_at_observer", integer(screen, "page"));
@@ -274,7 +339,10 @@ final class NativeDexInteractions {
                 && widget.getX() + widget.getWidth() <= screen.width && widget.getY() + widget.getHeight() <= screen.height),
             "Observed visible widget rectangles; actual input outcomes are separate checks");
         evidence.require(phase + "-detail-viewport-retains-lines", screen.height - 36 - detailTop >= 33, layout.get("detail_viewport"));
-        if (scaleIndex == 0) evidence.require("actual-gui2-window", minecraft.getWindow().getWidth() == 1024
+        if (coldProfile) evidence.require("cold-gui3-actual-compact-canvas", scale == 3
+            && minecraft.options.guiScale().get() == 3 && screen.height < 300,
+            window(minecraft));
+        else if (scaleIndex == 0) evidence.require("actual-gui2-window", minecraft.getWindow().getWidth() == 1024
             && minecraft.getWindow().getHeight() == 768 && scale == 2, window(minecraft));
     }
 

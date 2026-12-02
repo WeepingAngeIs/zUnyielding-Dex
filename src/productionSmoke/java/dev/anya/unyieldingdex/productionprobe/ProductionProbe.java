@@ -28,4 +28,8 @@ public final class ProductionProbe {
     public static boolean side(String side) {
         return enabled() && side.equals(System.getProperty(PREFIX + "side", ""));
     }
+
+    public static boolean coldGui3Profile() {
+        return "cold-gui3".equals(System.getProperty(PREFIX + "profile", "native-ui"));
+    }
 }
