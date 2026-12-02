@@ -11,6 +11,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   build:
+    if: ${{ !contains(github.event.head_commit.message, '[production-only]') }}
     # Standard GitHub-hosted runner; this repository is public. No larger/paid runner.
     runs-on: ubuntu-24.04
     timeout-minutes: 35
@@ -122,4 +123,84 @@ jobs:
           path: build/evidence/
           overwrite: true
           if-no-files-found: ignore
+          retention-days: 30
+
+  production:
+    if: ${{ contains(github.event.head_commit.message, '[production-only]') }}
+    # The existing public repository's standard hosted runner; no larger runner.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Start production evidence clock
+        run: date +%s > "$RUNNER_TEMP/unyieldingdex-production-start"
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+      - name: Reserve collection time
+        run: cp "$RUNNER_TEMP/unyieldingdex-production-start" .ci-verification-start
+      - name: Retrieve the exact packaged test JAR
+        uses: actions/download-artifact@v4
+        with:
+          name: unyielding-dex-test-d23e05f40d65e6bd15282dae5410d0d1b2cbc858
+          run-id: 46521807630
+          github-token: ${{ github.token }}
+          path: build/verified-dex
+      - name: Verify frozen product identity
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          from pathlib import Path
+          jar = Path('build/verified-dex/unyielding-dex-0.1.0-test.1.jar')
+          expected = '5c0e8a64c011447171cb7758726040e1a27b4472eb61559fd511518e492f3e2f'
+          if jar.stat().st_size != 133738 or hashlib.sha256(jar.read_bytes()).hexdigest() != expected:
+              raise SystemExit('The retained packaged product does not match the reviewed test JAR')
+          if Path('build/verified-dex/COMMIT.txt').read_text().strip() != 'd23e05f40d65e6bd15282dae5410d0d1b2cbc858':
+              raise SystemExit('Unexpected original packaged-JAR commit')
+          print('Verified original packaged product:', expected)
+          PY
+      - name: Reuse completed scoped evidence
+        uses: actions/download-artifact@v4
+        with:
+          name: unyielding-dex-evidence-4ba329415f888a137bed17aa7562ba8c97353b96
+          run-id: 46550701621
+          github-token: ${{ github.token }}
+          path: build/previous-run17-evidence
+      - name: Compile only the separate production probe
+        id: probe_compile
+        timeout-minutes: 10
+        run: ./gradlew --no-daemon --max-workers=1 --no-parallel -Dorg.gradle.jvmargs=-Xmx1536m productionProbeJar resolveSmokeRuntime
+      - name: Prepare approved derived pack with its original early provider
+        id: production_pack
+        timeout-minutes: 9
+        run: python3 scripts/prepare-pack-fixture.py --production
+      - name: Prepare the official installed release runtime
+        id: production_prepare
+        timeout-minutes: 16
+        run: python3 scripts/prepare-production-runtime.py --product-jar build/verified-dex/unyielding-dex-0.1.0-test.1.jar --deadline-seconds 900
+      - name: Production packaged-JAR cold startup and joined UI
+        id: production_runtime
+        timeout-minutes: 26
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          ALSOFT_DRIVERS: 'null'
+        run: xvfb-run -a -s '-screen 0 1920x1080x24' python3 scripts/ci-production.py --deadline-seconds 1500
+      - name: Consolidate original production and historical evidence
+        if: always()
+        env:
+          PRODUCTION_COMPILE_OUTCOME: ${{ steps.probe_compile.outcome }}
+          PRODUCTION_PACK_OUTCOME: ${{ steps.production_pack.outcome }}
+          PRODUCTION_PREPARE_OUTCOME: ${{ steps.production_prepare.outcome }}
+          PRODUCTION_RUNTIME_OUTCOME: ${{ steps.production_runtime.outcome }}
+        run: python3 scripts/collect-production-evidence.py --previous build/previous-run17-evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: unyielding-dex-production-evidence-${{ github.sha }}
+          path: build/production-evidence/
+          if-no-files-found: error
           retention-days: 30

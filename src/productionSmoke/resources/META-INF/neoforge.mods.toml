@@ -1,0 +1,26 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="All Rights Reserved"
+[[mods]]
+modId="unyieldingdex_production_probe"
+version="1"
+displayName="Unyielding Dex Production CI Probe"
+description='''Explicitly enabled instrumentation for an isolated hosted production-launch test. Not part of the distributable Dex JAR.'''
+[[dependencies.unyieldingdex_production_probe]]
+modId="neoforge"
+type="required"
+versionRange="[21.1.249]"
+ordering="NONE"
+side="BOTH"
+[[dependencies.unyieldingdex_production_probe]]
+modId="minecraft"
+type="required"
+versionRange="[1.21.1]"
+ordering="NONE"
+side="BOTH"
+[[dependencies.unyieldingdex_production_probe]]
+modId="unyieldingdex"
+type="required"
+versionRange="[0.1.0-test.1]"
+ordering="AFTER"
+side="BOTH"

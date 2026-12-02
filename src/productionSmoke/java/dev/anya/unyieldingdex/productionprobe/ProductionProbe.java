@@ -1,0 +1,31 @@
+package dev.anya.unyieldingdex.productionprobe;
+
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.common.Mod;
+import net.neoforged.neoforge.common.NeoForge;
+
+/** Separate, explicitly enabled CI instrumentation. Never included in the Dex JAR. */
+@Mod(ProductionProbe.ID)
+public final class ProductionProbe {
+    public static final String ID = "unyieldingdex_production_probe";
+    public static final String PRODUCT_SHA = "5c0e8a64c011447171cb7758726040e1a27b4472eb61559fd511518e492f3e2f";
+    public static final long PRODUCT_BYTES = 133738;
+    public static final String PREFIX = "unyieldingdex.productionProbe.";
+
+    public ProductionProbe(IEventBus ignored) {
+        if (!enabled()) return;
+        // This common entry point and its server listener contain no client or render types.
+        var server = new ProductionServerProbe();
+        NeoForge.EVENT_BUS.addListener(server::started);
+        NeoForge.EVENT_BUS.addListener(server::joined);
+        NeoForge.EVENT_BUS.addListener(server::tick);
+    }
+
+    public static boolean enabled() {
+        return Boolean.getBoolean("unyieldingdex.productionProbe");
+    }
+
+    public static boolean side(String side) {
+        return enabled() && side.equals(System.getProperty(PREFIX + "side", ""));
+    }
+}

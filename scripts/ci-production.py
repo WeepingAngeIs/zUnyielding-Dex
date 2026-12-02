@@ -1,0 +1,367 @@
+#!/usr/bin/env python3
+"""Bounded cold installed-release client, then matching localhost server join.
+
+No Gradle game target, production-property override, synthetic Dex screen, warm
+cache suite or user instance is involved. Missing coverage remains incomplete.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import signal
+import socket
+import subprocess
+import sys
+import time
+
+ROOT = Path(__file__).resolve().parents[1]
+OUT = ROOT / "build/production"
+EVIDENCE = ROOT / "build/production-evidence/runtime"
+CLIENT = ROOT / "run-production-client"
+SERVER = ROOT / "run-production-server"
+PRODUCT_SHA = "5c0e8a64c011447171cb7758726040e1a27b4472eb61559fd511518e492f3e2f"
+SAMPLES = []
+STARTED = time.monotonic()
+DEADLINE = 0.0
+PROCESS_LOGS = []
+CLEANUP = []
+
+
+def atomic_json(path: Path, value):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    temporary.write_text(json.dumps(value, indent=2) + "\n")
+    temporary.replace(path)
+
+
+def load(path: Path):
+    if not path.is_file():
+        return None
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def sample(stage):
+    memory = {}
+    for line in Path("/proc/meminfo").read_text().splitlines():
+        key, value = line.split(":", 1)
+        if key in {"MemTotal", "MemAvailable", "SwapTotal", "SwapFree"}:
+            memory[key] = int(value.split()[0])
+    java_rss = []
+    for path in Path("/proc").glob("[0-9]*/status"):
+        try:
+            values = dict(line.split(":", 1) for line in path.read_text().splitlines() if ":" in line)
+            if values.get("Name", "").strip() == "java":
+                java_rss.append(int(values.get("VmRSS", "0 kB").split()[0]))
+        except (OSError, ValueError):
+            continue
+    row = {"stage": stage, "elapsed_seconds": round(time.monotonic() - STARTED, 3),
+           "host_kib": memory, "java_process_count": len(java_rss),
+           "java_rss_descending_kib": sorted(java_rss, reverse=True), "java_rss_sum_kib": sum(java_rss)}
+    cgroup = {}
+    for name in ("memory.current", "memory.max", "memory.swap.current", "memory.swap.max", "memory.events"):
+        path = Path("/sys/fs/cgroup") / name
+        if path.is_file():
+            value = path.read_text().strip()
+            cgroup[name] = int(value) if value.isdecimal() else value
+    row["cgroup"] = cgroup
+    if len(SAMPLES) < 600:
+        SAMPLES.append(row)
+    atomic_json(OUT / "resources.json", {"schema": 1, "samples": SAMPLES, "cleanup": CLEANUP,
+        "scope": "Numeric shared-host samples, not Anya's hardware or an isolated Dex allocation profile",
+        "requested_heap_mib": {"client": 10240, "server": 3072},
+        "topology": "10GiB client first to real title, then matching derived 3GiB dedicated server",
+        "server_heap_basis": "Run17 measured server-ready heap used2720057432bytes; a2GiB ceiling is below that observation",
+        "server_start_gate": "MemAvailable+SwapFree at least3.5GiB after client title",
+        "low_memory_stop": "MemAvailable<256MiB and SwapFree<256MiB for three consecutive samples",
+        "privacy": "No argv, environment, heap dumps, saves or player files collected"})
+    return row
+
+
+def start(command, cwd, label, stdin=False):
+    output = (OUT / (label + ".log")).open("w")
+    PROCESS_LOGS.append(output)
+    # The game and visual helpers receive display/runtime settings and public run
+    # identity only. Actions service credentials and Java injection variables are
+    # unnecessary in the disposable game process and are not inherited.
+    allowed_environment = {"PATH", "JAVA_HOME", "HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "TMP", "TEMP",
+        "DISPLAY", "XAUTHORITY", "LANG", "TZ", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "XDG_CACHE_HOME",
+        "LIBGL_ALWAYS_SOFTWARE", "ALSOFT_DRIVERS", "GITHUB_ACTIONS", "GITHUB_SHA", "GITHUB_RUN_ID",
+        "GITHUB_RUN_ATTEMPT", "GITHUB_REPOSITORY", "GITHUB_WORKSPACE", "RUNNER_ENVIRONMENT", "RUNNER_OS"}
+    environment = {key: value for key, value in os.environ.items() if key in allowed_environment or key.startswith("LC_")}
+    return subprocess.Popen(command, cwd=cwd, stdout=output, stderr=subprocess.STDOUT,
+                            stdin=subprocess.PIPE if stdin else subprocess.DEVNULL,
+                            env=environment, text=True, start_new_session=True)
+
+
+def stop(process, label, graceful=False):
+    if process is None:
+        return
+    record = {"label": label}
+    if graceful and process.poll() is None and process.stdin:
+        try:
+            process.stdin.write("stop\n")
+            process.stdin.flush()
+            process.wait(timeout=20)
+            record["graceful_stop"] = True
+        except (BrokenPipeError, OSError, subprocess.TimeoutExpired):
+            record["graceful_stop"] = False
+    try:
+        os.killpg(process.pid, signal.SIGTERM)
+    except ProcessLookupError:
+        pass
+    try:
+        process.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        process.wait(timeout=10)
+        record["sigkill_required"] = True
+    record["exit_code"] = process.returncode
+    CLEANUP.append(record)
+
+
+def properties(side):
+    game = CLIENT if side == "client" else SERVER
+    return ["-Dunyieldingdex.productionProbe=true", "-Dunyieldingdex.productionProbe.side=" + side,
+            "-Dunyieldingdex.productionProbe.evidence=" + str(EVIDENCE),
+            "-Dunyieldingdex.productionProbe.productJar=" + str(game / "mods/unyielding-dex-0.1.0-test.1.jar"),
+            "-Dunyieldingdex.productionProbe.provenance=" + str(ROOT / "build/production-provenance.json")]
+
+
+def wait_until(predicate, seconds, stage, processes):
+    end = min(DEADLINE, time.monotonic() + seconds)
+    low = 0
+    next_sample = 0.0
+    while time.monotonic() < end:
+        value = predicate()
+        if value:
+            return value
+        for label, process in processes:
+            if process.poll() is not None:
+                raise RuntimeError(label + " exited before " + stage + "; exit=" + str(process.returncode))
+        if time.monotonic() >= next_sample:
+            row = sample(stage)
+            next_sample = time.monotonic() + 5
+            memory = row["host_kib"]
+            low = low + 1 if memory.get("MemAvailable", 0) < 256 * 1024 and memory.get("SwapFree", 0) < 256 * 1024 else 0
+            if low >= 3:
+                raise RuntimeError("Bounded host memory guard stopped stage: " + stage)
+        time.sleep(.5)
+    raise RuntimeError("Stage deadline reached: " + stage)
+
+
+def report_final():
+    document = load(EVIDENCE / "production-client.json")
+    return document if document and document.get("status") in ("passed", "failed", "incomplete") else None
+
+
+def record_provider_logs(report):
+    log = OUT / "client.log"
+    if not log.is_file():
+        return
+    # Only explicit known early-provider diagnostic lines are summarized here.
+    lines = log.read_text(errors="replace").splitlines()
+    requested = [line for line in lines if "Loading ImmediateWindowProvider " in line]
+    unavailable = [line for line in lines if "Failed to find ImmediateWindowProvider " in line]
+    disabled = [line for line in lines if "ImmediateWindowProvider not loading because" in line]
+    report["early_provider_launcher_log"] = {"requested_selection_lines": requested[:4],
+        "missing_provider_lines": unavailable[:4], "disabled_provider_lines": disabled[:4],
+        "scope": "Loader selection/failure diagnostics; selected instance and overlay class are separately observed by the probe",
+        "configuration_sha256_after_launch": hashlib.sha256((CLIENT / "config/fml.toml").read_bytes()).hexdigest()
+            if (CLIENT / "config/fml.toml").is_file() else "missing"}
+
+
+def observe_early_captures(report, process, client_pid):
+    index = load(OUT / "early-captures.json") or {}
+    verified, rejected = [], []
+    for entry in index.get("captures", []):
+        name = entry.get("file", "")
+        path = ROOT / "build/production-evidence/early" / name
+        try:
+            if (Path(name).name != name or not name.startswith("early-") or not name.endswith(".png")
+                    or path.is_symlink() or not path.is_file() or path.stat().st_size > 24 * 1024 * 1024
+                    or entry.get("window_owner_pid") != client_pid):
+                raise ValueError("Invalid original game-window capture identity")
+            data = path.read_bytes()
+            if (not data.startswith(b"\x89PNG\r\n\x1a\n") or len(data) != entry.get("bytes")
+                    or hashlib.sha256(data).hexdigest() != entry.get("sha256")):
+                raise ValueError("Original PNG does not match its capture index")
+            verified.append(name)
+        except (OSError, ValueError) as failure:
+            rejected.append({"file": name, "reason": str(failure)})
+    report.setdefault("visual_coverage", {})["early_original_window_captures"] = {
+        "helper_exit_code": process.poll() if process is not None else None,
+        "helper_outcome": index.get("outcome", "missing"),
+        "indexed_count": len(index.get("captures", [])), "verified_count": len(verified),
+        "verified_files": verified, "rejected": rejected, "original_capture_present": bool(verified),
+        "scope": "Original native game-owned window PNG presence and integrity; exact early/later scene remains tied to timestamps, runtime provider and image review",
+    }
+
+
+def main() -> int:
+    global DEADLINE
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--deadline-seconds", type=int, default=1500)
+    args = parser.parse_args()
+    DEADLINE = time.monotonic() + min(1500, max(30, args.deadline_seconds))
+    clock = ROOT / ".ci-verification-start"
+    if clock.is_file():
+        DEADLINE = min(DEADLINE, time.monotonic() + max(0, 2520 - (time.time() - float(clock.read_text().strip()))))
+    report = {"schema": 1, "status": "running", "errors": [], "tested_commit": os.environ.get("GITHUB_SHA"),
+              "run_id": os.environ.get("GITHUB_RUN_ID"), "product_sha256": PRODUCT_SHA,
+              "launch_mode": "official installed-release packaged JARs",
+              "scope": "New cold production entry gap only; previous cache/coexistence tests are reused, not repeated",
+              "actual_user_gui_scale": "unknown", "fixture_options": {"gui_scale": 2, "window": [1000, 700]},
+              "budgets": {"job_seconds": 2700, "evidence_reserve_seconds": 180, "runtime_cap_seconds": 1500,
+                          "cold_title_seconds": 720, "server_start_seconds": 420, "joined_probe_seconds": 300,
+                          "client_heap_mib": 10240, "server_heap_mib": 3072},
+              "cold_title": "not_started", "matching_remote_join": "not_started", "native_dex_entry": "not_started"}
+    client = server = capture = None
+    capture_stop = OUT / "window-capture.stop"
+    try:
+        if os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted":
+            raise RuntimeError("Production verification is restricted to disposable standard GitHub-hosted runners")
+        if Path(os.environ.get("GITHUB_WORKSPACE", "")).resolve() != ROOT:
+            raise RuntimeError("Runtime root must be the checked-out workspace")
+        if not os.environ.get("DISPLAY"):
+            raise RuntimeError("Actual Xvfb graphical display is required; headless results cannot be screenshots")
+        OUT.mkdir(parents=True, exist_ok=True)
+        EVIDENCE.mkdir(parents=True, exist_ok=True)
+        if any(EVIDENCE.iterdir()) or capture_stop.exists():
+            raise RuntimeError("Production evidence directory must be fresh for this cold run")
+        preparation = load(OUT / "preparation.json")
+        launch = load(OUT / "launch.json")
+        if not preparation or preparation.get("status") != "ready" or not launch:
+            raise RuntimeError("Verified official installed-release preparation is required")
+        if launch.get("production_property_override") or launch.get("source_class_directories_on_runtime_classpath"):
+            raise RuntimeError("Development classpaths or production overrides are not production evidence")
+        if (CLIENT / "cache/unyieldingdex").exists() or (SERVER / "world").exists():
+            raise RuntimeError("Cold fixture must not reuse a Dex cache or world")
+        for game in (CLIENT, SERVER):
+            product = game / "mods/unyielding-dex-0.1.0-test.1.jar"
+            if hashlib.sha256(product.read_bytes()).hexdigest() != PRODUCT_SHA:
+                raise RuntimeError("Exact tested packaged product changed before launch")
+        provenance = load(ROOT / "build/production-provenance.json")
+        options = ["version:3955", "guiScale:2", "renderDistance:2", "simulationDistance:5", "maxFps:60",
+                   "enableVsync:false", "graphicsMode:1", "narrator:0", "soundCategory_master:0.0",
+                   "onboardAccessibility:false", "lang:en_us", "tutorialStep:none", "joinedFirstServer:true",
+                   "hideBundleTutorial:true", "skipMultiplayerWarning:true",
+                   "resourcePacks:" + json.dumps(provenance.get("resource_pack_order", ["vanilla", "mod_resources"]))]
+        (CLIENT / "options.txt").write_text("\n".join(options) + "\n")
+        (SERVER / "eula.txt").write_text("eula=true\n")
+        (SERVER / "server.properties").write_text("\n".join([
+            "server-ip=127.0.0.1", "server-port=25575", "online-mode=false", "enforce-secure-profile=false",
+            "max-players=1", "view-distance=2", "simulation-distance=2", "level-seed=424242", "difficulty=peaceful",
+            "level-type=minecraft:flat", "spawn-protection=0", "max-tick-time=180000", "enable-rcon=false",
+            'generator-settings={"layers":[{"block":"minecraft:bedrock","height":1},{"block":"minecraft:dirt","height":2},{"block":"minecraft:grass_block","height":1}],"biome":"minecraft:plains"}',
+            "motd=Disposable Unyielding Dex production verification",
+        ]) + "\n")
+        # Reject an unrelated listener rather than joining a pre-existing server.
+        with socket.socket() as port:
+            port.bind(("127.0.0.1", 25575))
+        report["cold_cache_before_launch"] = {"path": "run-production-client/cache/unyieldingdex", "existed": False}
+        atomic_json(OUT / "runtime.json", report)
+        sample("before_client")
+        command = ["java", "-Xms512M", "-Xmx10G"] + properties("client") + [
+            "-Dunyieldingdex.productionProbe.connect=127.0.0.1:25575",
+        ] + launch["client"]["jvm_arguments"] + [launch["client"]["main_class"]] + launch["client"]["game_arguments"]
+        if any("forgeclientdev" in argument or argument.startswith("-Dproduction=") for argument in command):
+            raise RuntimeError("Forbidden development launcher argument")
+        client = start(command, CLIENT, "client")
+        capture = start([sys.executable, str(ROOT / "scripts/capture-production-window.py"), "--pid", str(client.pid),
+            "--output-dir", str(ROOT / "build/production-evidence/early"), "--index", str(OUT / "early-captures.json"),
+            "--stop-file", str(capture_stop), "--max-seconds", "720", "--interval", "5", "--max-captures", "24"],
+            ROOT, "capture-helper")
+        ready = wait_until(lambda: load(EVIDENCE / "production-client-cold-ready.json") or report_final(),
+                           720, "cold_client_title", [("client", client)])
+        if ready.get("status") != "ready":
+            raise RuntimeError("Client probe finalized before a verified title milestone: " + ready.get("status", "unknown"))
+        report["cold_title"] = "passed"
+        report["cold_title_elapsed_seconds"] = round(time.monotonic() - STARTED, 3)
+        capture_stop.write_text("cold title milestone observed\n")
+        if capture.poll() is None:
+            try:
+                capture.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                stop(capture, "early_capture")
+        observe_early_captures(report, capture, client.pid)
+        atomic_json(OUT / "runtime.json", report)
+        available = sample("client_title_before_server")["host_kib"]
+        combined = available.get("MemAvailable", 0) + available.get("SwapFree", 0)
+        report["server_start_capacity_gate"] = {"available_plus_swap_kib": combined, "required_kib": 3584 * 1024}
+        if combined < 3584 * 1024:
+            report["matching_remote_join"] = "incomplete_capacity_gate"
+            raise RuntimeError("Matching derived server not started: client-title host headroom below3.5GiB including free swap")
+        command = ["java", "-Xms512M", "-Xmx3G"] + properties("server") + ["@" + launch["server"]["argument_file"], "nogui"]
+        server = start(command, SERVER, "server", stdin=True)
+        report["matching_remote_join"] = "server_starting"
+        atomic_json(OUT / "runtime.json", report)
+        def server_ready():
+            result = load(EVIDENCE / "production-server.json")
+            return result if result and result.get("status") in ("passed", "failed", "incomplete") else None
+        server_report = wait_until(server_ready, 420, "matching_server_start", [("client", client), ("server", server)])
+        if server_report.get("status") != "passed":
+            raise RuntimeError("Matching derived server did not pass packaged startup")
+        report["matching_remote_join"] = "server_ready_waiting_native_join"
+        atomic_json(OUT / "runtime.json", report)
+        entry = wait_until(lambda: load(EVIDENCE / "production-client-entry-ready.json") or report_final(),
+                           240, "native_remote_join", [("client", client), ("server", server)])
+        if entry.get("status") != "ready":
+            raise RuntimeError("Native joined entry did not become ready: " + entry.get("status", "unknown"))
+        report["matching_remote_join"] = "joined_probe_entry_ready"
+        input_result = subprocess.run([sys.executable, str(ROOT / "scripts/production-native-input.py"),
+            "--pid", str(client.pid), "--ready", str(EVIDENCE / "production-client-entry-ready.json"),
+            "--ack", str(EVIDENCE / "production-client-entry-input.json")], cwd=ROOT,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=30, check=False)
+        (OUT / "native-input-helper.log").write_text(input_result.stdout)
+        report["native_dex_entry"] = "input_sent" if input_result.returncode == 0 else "input_failed"
+        if input_result.returncode:
+            raise RuntimeError("Native XTest key input failed; no Dex entry was fabricated")
+        final = wait_until(report_final, 300, "joined_dex_visual_probe", [("client", client), ("server", server)])
+        report["client_probe_status"] = final.get("status")
+        report["status"] = "passed" if final.get("status") == "passed" else final.get("status", "incomplete")
+        report["native_dex_entry"] = "probe_observed" if final.get("status") == "passed" else "see_scoped_probe_result"
+    except Exception as failure:
+        report["status"] = "incomplete"
+        report["errors"].append(type(failure).__name__ + ": " + str(failure))
+        print("Production runtime incomplete:", report["errors"][-1], flush=True)
+        if EVIDENCE.is_dir():
+            atomic_json(EVIDENCE / "production-launcher-stop.json", {"status": "incomplete", "reason": report["errors"][-1]})
+            if client is not None and client.poll() is None:
+                # Give the real render loop time to save its current incomplete
+                # frame; never manufacture a screenshot after game failure.
+                end = time.monotonic() + 12
+                while time.monotonic() < end and report_final() is None and client.poll() is None:
+                    time.sleep(.25)
+    finally:
+        if OUT.is_dir() and os.environ.get("GITHUB_ACTIONS") == "true":
+            capture_stop.write_text("runtime finished\n")
+            stop(capture, "early_capture")
+            stop(client, "client")
+            stop(server, "server", graceful=True)
+            for output in PROCESS_LOGS:
+                output.close()
+            observe_early_captures(report, capture, client.pid if client is not None else None)
+            if (report["status"] == "passed"
+                    and not report["visual_coverage"]["early_original_window_captures"]["original_capture_present"]):
+                report["status"] = "incomplete"
+                report["errors"].append("Client functional probe passed, but no verified original early-window PNG was captured")
+            record_provider_logs(report)
+            report["elapsed_seconds"] = round(time.monotonic() - STARTED, 3)
+            report["cleanup"] = CLEANUP
+            sample("after_cleanup")
+            atomic_json(OUT / "runtime.json", report)
+    print("UNYIELDING_PRODUCTION_RUNTIME " + report["status"], flush=True)
+    return 0 if report["status"] == "passed" else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

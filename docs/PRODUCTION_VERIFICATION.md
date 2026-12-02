@@ -1,0 +1,243 @@
+# Production entrypoint verification
+
+This continuation closes one specific coverage gap: launching the **exact packaged
+Dex JAR through an installed NeoForge client**, with the original early-window
+provider and FancyMenu present. The previous completed tests remain useful and
+are reused; a new workflow or this document is not itself a passing result.
+
+The work stays on `work/unyielding-dex-0.1.0` in
+[`WeepingAngeIs/zUnyielding-Dex`](https://github.com/WeepingAngeIs/zUnyielding-Dex).
+Only a disposable fixture on the standard free GitHub-hosted runner is used.
+There is no live/Windows TEST installation, local game test, default-branch merge,
+publication, release, paid runner or private source-pack input.
+
+## Exact delivery identity and the previous coverage gap
+
+| Item | Exact identity |
+| --- | --- |
+| Product | `unyielding-dex-0.1.0-test.1.jar` |
+| Product size | 133,738 bytes |
+| Product SHA-256 | `5c0e8a64c011447171cb7758726040e1a27b4472eb61559fd511518e492f3e2f` |
+| Original build commit | `d23e05f40d65e6bd15282dae5410d0d1b2cbc858` |
+| Original test-JAR artifact | [15428610715](https://github.com/WeepingAngeIs/zUnyielding-Dex/actions/runs/46521807630/artifacts/15428610715) |
+| Required Minecraft / NeoForge / Java | `1.21.1` / `21.1.249` / `21` |
+| Reused completed broader run | [46550701621](https://github.com/WeepingAngeIs/zUnyielding-Dex/actions/runs/46550701621) |
+| Reused broader commit | `4ba329415f888a137bed17aa7562ba8c97353b96` |
+| Reused broader artifact | [15440794305](https://github.com/WeepingAngeIs/zUnyielding-Dex/actions/runs/46550701621/artifacts/15440794305) |
+
+Run17 used the ModDevGradle development entrypoint. Its broader client required
+`FMLEnvironment.production=true`, while its observed
+`FMLLoader.isProduction=false` still correctly identified a development launch.
+Its original `runtime_loading`, `fullpack_launch_mode` and topology fields remain
+unchanged in the retained manifest. Passing those checks and reproducing the JAR
+checksum did not prove that an installed client loaded that packaged JAR.
+
+The new attempt must observe both production flags as true, identify the actual
+product class origin, and hash the installed product artifact. It must use the
+retail `forgeclient`/`forgeserver` entrypoints and a separately packaged CI probe.
+The probe is excluded from the delivery JAR and cannot substitute a development
+directory or a direct screen constructor for the user's normal Dex opener.
+
+## Public fixture and exact gaps
+
+The approved fixture derives from public Unyielding **1.0.14**, CurseForge project
+`1725404`, file `9606006`, archive SHA-256
+`e8ca8063be848a7e7658eb7bc8cd0dc08da06cf5b8e33f7fe7e3ddac23f5e0a0`.
+[PACK_FIXTURE.md](PACK_FIXTURE.md) records its existing reviewed provenance,
+side-placement decisions and limitations. The production preparer records its
+actual current result separately in `build/production-provenance.json`.
+
+These exact-input limitations remain explicit:
+
+- The original Unyielding companion, project `1766517`, file `9598277`, returned
+  HTTP 403 through the approved artifact provider. It is required by the original
+  pack. Its omission defines the derived Dex fixture; it does not make it optional
+  for the original pack. There is no alternate-route download bypass.
+- EMIAccelerator, project `1542062`, file `8443308`, is unavailable at the exact
+  original pin. This is distinct from EMI itself and does not introduce a recipe
+  viewer dependency into the Dex.
+- Original Cobbledex, project `1458447`, file `9396631`, is omitted for the existing
+  standalone replacement fixture. Earlier targeted Cobbledex/optimizer/EMI
+  coexistence remains separately attributed to its actual completed run.
+- Cobblemon **1.8.4** and Kotlin for Forge **5.13** are the verified supplied
+  dependencies; KFF 5.13 substitutes the source pack's 5.12. Actual installed
+  artifact hashes, versions and side sets must appear in production provenance.
+- Anya's ordinary GUI scale and window resolution have not been independently
+  confirmed. A disposable CI setting must be labeled as such. The previous normal
+  fixture used GUI scale 2 at 1000 × 700; its compact diagnostic used GUI scale 3
+  at 960 × 720. Neither is evidence of her personal setting.
+
+No exact original-pack/private-installation parity is claimed while these inputs
+are missing. Resource packs are loaded from the approved local fixture but their
+archives, textures, models and extracted artwork are not uploaded as evidence.
+
+## Both Drippy artifacts and FancyMenu remain in the baseline
+
+The following exact public artifacts were independently read and hashed during
+source inspection. Those reads were not game tests or a local build.
+
+| Artifact | Project / file | Declared version | Bytes | SHA-256 |
+| --- | --- | --- | --- | --- |
+| Drippy Early Loading Module | `1390924/8552908` | `3.1.5` | 133,978 | `7ea6fd30ccb87a6532c66af5472e7d8dccd1d66da944081fda8050701e232870` |
+| Drippy Loading Screen | `511770/8552907` | `3.1.5` | 168,632 | `f1fcb6cf3cbc7a6055fed0912bf284a7c455a0830de42460943fc5e130072759` |
+| FancyMenu | `367706/8752297` | `3.9.12` | 25,912,346 | `fd0f446c22bb42a0a3ac5cbdcb614abcba5a70f99e2a0cda6556a8efad2859a5` |
+
+Primary published inputs:
+[Drippy Early](https://www.curseforge.com/minecraft/mc-mods/drippy-early-loading-module/files/8552908),
+[Drippy Loading Screen](https://www.curseforge.com/minecraft/mc-mods/drippy-loading-screen/files/8552907),
+[FancyMenu](https://www.curseforge.com/minecraft/mc-mods/fancymenu/files/8752297).
+
+The original public-pack `config/fml.toml` has SHA-256
+`193037e1e6e973f79227f021ce47e09994752eadd28ad3867ccf08ef571086c2`
+and selects `earlyWindowProvider = "drippy_early_window"`. The production fixture
+must retain that original file. The previous development-only change to
+`fmlearlywindow` is not accepted as the production baseline. Removing either
+Drippy artifact, turning off FancyMenu, substituting another provider or spoofing
+the OpenGL version would change the question being tested.
+
+### Why the early module has no ordinary mod ID
+
+The exact early module declares these service providers:
+
+| Service | Provider |
+| --- | --- |
+| `net.neoforged.neoforgespi.earlywindow.GraphicsBootstrapper` | `de.keksuccino.drippyloadingscreen.earlywindow.bootstrap.DrippyEarlyWindowBootstrapper` |
+| `net.neoforged.neoforgespi.earlywindow.ImmediateWindowProvider` | `de.keksuccino.drippyloadingscreen.earlywindow.window.DrippyEarlyWindowProvider` |
+
+It is an early service module without an ordinary top-level game-mod descriptor.
+FML's `TransformerDiscovererConstants` explicitly recognizes both service types
+for the `SERVICE` module layer. `ModDirTransformerDiscoverer` scans the actual
+mods directory before calling `ImmediateWindowHandler.load`. This supports the
+normal installed service-discovery route; it is not a reason to remove the JAR
+or invent an ordinary mod identity.
+
+The author's matching **3.1.5** source is preserved at
+[`40e343c75a767ab1b887c52e09fa675edfb96e04`](https://github.com/Keksuccino/Drippy-Loading-Screen/tree/40e343c75a767ab1b887c52e09fa675edfb96e04).
+Its [bootstrapper](https://github.com/Keksuccino/Drippy-Loading-Screen/blob/40e343c75a767ab1b887c52e09fa675edfb96e04/earlywindow/src/main/java/de/keksuccino/drippyloadingscreen/earlywindow/bootstrap/DrippyEarlyWindowBootstrapper.java)
+selects `drippy_early_window` from the ordinary `fmlearlywindow` default when early
+window control is enabled, and preserves other user-selected provider names.
+Its [version declaration](https://github.com/Keksuccino/Drippy-Loading-Screen/blob/40e343c75a767ab1b887c52e09fa675edfb96e04/gradle.properties)
+matches the manifest of the exact pinned binary.
+
+### What establishes the actual provider
+
+The inspected exact
+[FML 4.0.44 sources](https://maven.neoforged.net/releases/net/neoforged/fancymodloader/loader/4.0.44/loader-4.0.44-sources.jar)
+have SHA-256
+`a39fbd9043eade48193a74e1f4e672a98b83df4ff62075fef39e66e0515dbd7f`.
+`ImmediateWindowHandler.load` logs `Loading ImmediateWindowProvider NAME`
+**before** resolving the service; a missing provider becomes its dummy provider
+and produces a separate failure-to-find log. A configured name, that first log,
+or a familiar-looking screenshot alone therefore cannot establish which provider
+actually initialized.
+
+The separate probe reads the existing private static provider instance without
+creating a second service/window. It records the instance's `name()`, actual
+class, module/code origin and artifact identity where accessible, alongside
+loader logs. If inspection is unavailable, that is an explicit observation gap;
+the probe must not infer the instance from configuration. A module-opening option
+is considered only after a concrete access failure, rather than being assumed
+necessary. Original early captures are tied to this run and their real timestamps.
+
+## Cold launch, actual input and bounded topology
+
+The runtime begins with a fresh disposable installed game directory and no Dex
+portrait cache. There is no eager roster render, warm/restart/reload matrix or
+second full-cache run. The completed cache work stays in the immutable history.
+
+The selected memory topology starts the client with a **10 GiB** heap, observes
+its genuine cold title/menu phase, and then attempts a matching disposable
+dedicated server with a **3 GiB** heap while the client is idle. This is a bounded
+capacity choice, not a promised fit: Run17's server-ready report measured
+2,720,057,432 bytes of used heap (3,221,225,472 committed minus 501,168,040 free),
+approximately **2.533 GiB**, at that one point. It did not measure a server heap
+peak, and it did not justify a 2 GiB server ceiling.
+
+The launcher must record actual heap ceilings, process RSS, available memory,
+swap, readiness and cleanup. Its memory/time guard can leave joined-server
+coverage incomplete; terminating a process or reaching a title screen does not
+turn that limitation into a passing remote connection.
+
+For the actual Dex opener, the probe first observes a joined player with the
+required native onboarding complete and no blocking screen/overlay. It writes
+an entry-ready marker. `scripts/production-native-input.py` finds the actual
+mapped window owned by that client Java PID, verifies X11 focus, and sends real
+XTest `Control_L` + `j` press/release events. That exercises the packaged default
+configurable `Ctrl+J` binding through the normal native input route.
+
+The input acknowledgment records native events only. The probe separately has
+to observe the Dex screen; an accepted XTest event is not proof that it opened.
+No direct `new DexScreen`, `runtime.open()` or fabricated screen assignment is
+accepted as the opener. If the XTest library, focus, native key binding, server
+join or required inputs are unavailable, the corresponding coverage is
+missing/incomplete rather than simulated.
+
+## Original screenshots and consolidated evidence
+
+One artifact, `unyielding-dex-production-evidence-<verification commit>`, contains
+the following separated scopes:
+
+| Path | Actual evidence scope |
+| --- | --- |
+| `early/early-*.png` | Original lossless X11 captures of the mapped game-owned window, taken before the probe handoff. Native errors and unknown stages retain their actual scope. |
+| `runtime/production-*.png` | Original Minecraft framebuffer captures from the separate probe: later loading/menu/FancyMenu, Dex header and controls, selected rendered model, and any actually reached failure scenario. |
+| `runtime/production-client.json` | Actual client checks, production flags/class origins, GUI/window dimensions, scene/overlay identity, native entry observation, and exact capture scenarios. |
+| `runtime/production-server.json` | Actual dedicated-server observations and checks; **headless, no screenshot**. |
+| `current/build/production/` | Original launcher/preparation/input/resource reports and bounded log snapshots, including the early-capture index. |
+| `current/build/production-provenance.json` | Exact public fixture inputs, substitutions, gaps, side placement and original early-provider configuration identity. |
+| `historical/run-46550701621/` | All 91 original files from the completed Run17 artifact, byte-for-byte, including its 45 images and original nested Run6/Run16 attributions. **Historical development-launcher evidence, not new production proof.** |
+
+The early capture helper uses `XGetImage` on the game-owned window itself; it
+never captures the root display/desktop. It uses bounded original pixel dimensions
+and writes lossless PNGs atomically without resizing, cropping, annotations,
+generated imagery or source asset extraction. The capture index records time,
+PID/window identity, dimensions and SHA-256. The probe records actual physical and
+logical dimensions and configured/observed GUI scales when framebuffer captures
+are available. Every new image is tied to the current Actions run, verification
+commit and exact test-JAR identity.
+
+`scripts/collect-production-evidence.py` builds a clean allowlisted artifact and
+keeps any raw uncollected staging files outside the uploaded directory. It does
+not upload resource packs, models, textures, dependency JARs, caches, config copies,
+worlds, saves, credentials or user-player data. Its logs are unchanged snapshots
+of the bytes read, so a snapshot can be a prefix if a process later flushes more
+log output. The delivery JAR is uploaded separately.
+
+### Reuse verification
+
+The independently audited Run17 ZIP is **8,772,629 bytes**, SHA-256
+`a0910b18d546e2b3be0ced83ed0a163990e34d87292e2929e55afa84a5e135e7`.
+The Actions extracted download is checked against these independently pinned
+metadata bytes before every payload in the original manifest is checked:
+
+| Original metadata | Bytes | SHA-256 |
+| --- | --- | --- |
+| `EVIDENCE.json` | 69,857 | `ccf305e11db6e6ba7ffdd8498016ebfcbaba60abb18c9956079a07fc55aa6c4d` |
+| `README.md` | 19,423 | `5a8d374c03939a4f3b2f3b74b8b9403bd67ed53640ee4b6cfdfc42aac8663ee8` |
+
+All 89 manifest payload sizes/hashes and both metadata files must match. The ZIP
+hash records the independent archive audit; an extracted-artifact download does
+not claim a new ZIP digest. The old source manifests are never rewritten to imply
+a new run, production entrypoint or test scope.
+
+## Reading the result and simple follow-ups
+
+A green artifact upload is not an assertion that every visual or joined-server
+scenario passed. Read the actual launch/probe reports, failed checks, reached
+screens and capture index. Headless checks have logs/results and no screenshot;
+a client PNG from any other run or a separate visual demo cannot prove them.
+Missing ordinary GUI inputs, unavailable original companion/EMIAccelerator pins,
+unknown provider identity, insufficient hosted memory and an unreached model must
+remain visible in the result.
+
+If the new original frame confirms the earlier FancyMenu toolbar overlap, a
+small follow-up can reserve an appropriate header inset or provide a narrower
+header layout while keeping actionable controls reachable. It should be evaluated
+against the confirmed actual GUI setting when supplied. The baseline keeps the
+toolbar/overlay behavior unchanged so the observation stays reviewable.
+
+The useful next improvements depend on this specific production result: preserve
+explicit provider identity in future startup diagnostics, keep CI input/capture
+helpers separate from the product, and retain one reproducible artifact with
+clearly separated current and historical scopes. None requires regenerating the
+whole portrait roster or changing the already tested cache design.

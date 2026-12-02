@@ -44,6 +44,7 @@ MAX_DOWNLOADS = 4 * 1024 * MIB
 MAX_OVERRIDES = 512 * MIB
 CLIENT_FML_CONFIG = "config/fml.toml"
 CLIENT_FML_CONFIG_SHA256 = "193037e1e6e973f79227f021ce47e09994752eadd28ad3867ccf08ef571086c2"
+PRODUCTION = False
 
 # Explicit fixture differences, never presented as an exact full-pack reproduction.
 OMIT = {
@@ -638,6 +639,23 @@ def provided_entry(entry: dict, definition: dict, values: dict, budget: Budget) 
     if len(hashes) != 1:
         raise PreparationError("Baseline dependency resolves to multiple different artifacts: " + module)
     digest, path = next(iter(hashes.items()))
+    if PRODUCTION:
+        targets = []
+        for run in RUNS:
+            target = run / "mods" / (module + "-" + definition["runtime_version"] + ".jar")
+            copy_owned(path, target, budget)
+            targets.append(str(target.relative_to(ROOT)))
+        inspected = inspect_artifact(path, None, budget)
+        return {**entry, **inspected, "status": "provided_as_production_jar",
+                "reason": "The verified published dependency is staged as a normal release JAR in each isolated mods folder",
+                "runtime_sides": ["client", "server"], "staged_paths": targets,
+                "side_decision": {"basis": "Published dependency JAR on both installed-release runtimes"},
+                "original_version": definition["original_version"], "runtime_version": definition["runtime_version"],
+                "same_version": definition["original_version"] == definition["runtime_version"],
+                "runtime_coordinate": f"maven.modrinth:{module}:{version_id}",
+                "runtime_bytes": path.stat().st_size, "runtime_sha256": digest,
+                "sha256": digest, "bytes": path.stat().st_size,
+                "runtime_metadata": inspected, "source_page": definition["source_url"]}
     return {**entry, "status": "provided_by_classpath", "reason": "Avoid duplicate mod IDs on the development classpath",
             "runtime_sides": ["client", "server"],
             "side_decision": {"basis": "Pinned baseline runtime dependency is provided to both fixture classpaths"},
@@ -919,7 +937,7 @@ def record_optimizer_candidates(report: dict, client_ids: set[str], budget: Budg
 
 
 def configure_client_early_window(archive: zipfile.ZipFile, report: dict, budget: Budget):
-    """Select the built-in context-negotiating provider only for this CI client."""
+    """Preserve release provider, or retain the explicitly scoped legacy dev fixture."""
     budget.remaining()
     original = small_member(archive, "overrides/" + CLIENT_FML_CONFIG, MIB)
     if hashlib.sha256(original).hexdigest() != CLIENT_FML_CONFIG_SHA256:
@@ -935,6 +953,19 @@ def configure_client_early_window(archive: zipfile.ZipFile, report: dict, budget
         if (target.is_symlink() or not target.is_file() or target.stat().st_size != len(original)
                 or target.read_bytes() != original):
             raise PreparationError("Original FML configuration was not safely staged on both sides")
+    if PRODUCTION:
+        report["client_early_window_configuration"] = {
+            "archive_path": "overrides/" + CLIENT_FML_CONFIG,
+            "runtime_path": CLIENT_FML_CONFIG, "side": "client",
+            "original_sha256": CLIENT_FML_CONFIG_SHA256,
+            "effective_sha256": CLIENT_FML_CONFIG_SHA256,
+            "original_value": "drippy_early_window", "effective_value": "drippy_early_window",
+            "configuration_changed": False, "server_configuration_changed": False,
+            "preserved_settings": {"earlyWindowControl": True, "earlyWindowSkipGLVersions": []},
+            "mod_artifact_changes": [], "actual_provider": "Requires runtime evidence; configuration is not proof of selection",
+            "reason": "Production release baseline retains the exact approved source configuration and both Drippy JARs",
+        }
+        return
     effective = original.replace(old, b'earlyWindowProvider = "fmlearlywindow"')
     expected = dict(config)
     expected["earlyWindowProvider"] = "fmlearlywindow"
@@ -1063,10 +1094,18 @@ def save_report(report: dict):
 
 
 def main() -> int:
+    global PRODUCTION, RUNS, MODS, SERVER_MODS, REPORT_PATH
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--deadline-seconds", type=int, default=480)
     parser.add_argument("--workers", type=int, default=8)
+    parser.add_argument("--production", action="store_true",
+                        help="Stage ordinary installed-release mods and preserve the original early-window provider")
     args = parser.parse_args()
+    PRODUCTION = args.production
+    if PRODUCTION:
+        RUNS = [ROOT / "run-production-server", ROOT / "run-production-client"]
+        MODS, SERVER_MODS = RUNS[1] / "mods", RUNS[0] / "mods"
+        REPORT_PATH = ROOT / "build/production-provenance.json"
     report = {
         "schema": 1, "fixture": "Unyielding-derived 1.0.14 standalone replacement",
         "preparation_status": "running", "runtime_ready": False,
@@ -1075,6 +1114,7 @@ def main() -> int:
         "not_exact_fullpack": True, "not_user_hardware_performance": True,
         "manifest_entries": [], "overrides": [], "resource_pack_order": [], "errors": [],
         "artifact_policy": "Only this JSON report is evidence; never upload downloaded JARs, overrides, assets or caches",
+        "runtime_mode": "installed_release" if PRODUCTION else "legacy_development_classpath",
     }
     started = time.monotonic()
     budget = None
@@ -1085,7 +1125,7 @@ def main() -> int:
         marker = ROOT / ".ci-verification-start"
         if marker.exists():
             elapsed = time.time() - float(marker.read_text().strip())
-            seconds = min(seconds, 1800 - max(0, elapsed))
+            seconds = min(seconds, (2520 if PRODUCTION else 1800) - max(0, elapsed))
         if seconds < 20:
             raise PreparationError("Insufficient job budget: reserve the final five minutes for cleanup/evidence")
         # Ten seconds of headroom for bounded socket teardown and the final report.
@@ -1205,7 +1245,7 @@ def main() -> int:
         report["downloaded_bytes_including_retries"] = budget.bytes if budget else 0
         report["manifest_entries"].sort(key=lambda entry: entry["project_id"])
         report["summary"] = {status: sum(entry.get("status") == status for entry in report["manifest_entries"])
-                             for status in ("resolved", "provided_by_classpath", "explicitly_omitted", "failed")}
+                             for status in ("resolved", "provided_by_classpath", "provided_as_production_jar", "explicitly_omitted", "failed")}
         resolved_mods = [entry for entry in report["manifest_entries"]
                          if entry.get("status") == "resolved" and entry.get("kind") == "mod"]
         report["runtime_mod_sets"] = {
@@ -1219,7 +1259,11 @@ def main() -> int:
                                   for entry in resolved_mods if entry["side_decision"].get("server_excluded")],
             "baseline_classpath_artifacts": sum(entry.get("status") == "provided_by_classpath"
                                                 for entry in report["manifest_entries"]),
-            "scope": "All resolved mods remain in the client mods folder; only exact reviewed client renderer/input/GUI/early-window artifacts are excluded from the dedicated-server mods folder. Provided Cobblemon/Kotlin for Forge remain on the development classpath",
+            "baseline_packaged_artifacts": sum(entry.get("status") == "provided_as_production_jar"
+                                               for entry in report["manifest_entries"]),
+            "scope": "All resolved mods remain in the client mods folder; only exact reviewed client renderer/input/GUI/early-window artifacts are excluded from the dedicated-server mods folder. "
+                     + ("Cobblemon and Kotlin for Forge are verified published JARs in normal mods directories."
+                        if PRODUCTION else "Provided Cobblemon/Kotlin for Forge remain on the development classpath."),
         }
         save_report(report)
     print("UNYIELDING_DERIVED_PACK_PREPARATION " + report["preparation_status"], flush=True)
