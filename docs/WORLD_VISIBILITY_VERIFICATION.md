@@ -1,0 +1,72 @@
+# Dex world visibility: focused packaged UI candidate
+
+## Confirmed obstruction and narrow change
+
+The exact test.2 recovery originals in Run30 show the world only faintly through
+Dex. Its own full-screen gradient has alpha 245/255, approximately 96% opacity.
+Those captures establish the obstruction; they cannot prove the new appearance.
+
+Product commit `390529eae6c8ff709577ae66232eef4343faead2` builds
+`unyielding-dex-0.1.0-test.3.jar`. Dex no longer paints a full-screen wash or
+invokes vanilla background blur. Local dark panels and text backings use alpha
+176/255, approximately 69%, while native controls and selected rows keep their
+readable backing. The horizontal content is centered and capped at 480 GUI
+pixels; its hit targets and detail scissor/scroll bounds use the same geometry.
+The world remains visible around the content and through local panel backing.
+The real visual result must be reviewed from this candidate's original captures.
+
+The existing 48-physical-pixel FancyMenu top inset, compact portrait size,
+visible-row bounds, detail scrolling, native controls and non-pausing screen
+behavior are retained. There is no cache/network/server/API or dependency change.
+The hosted candidate build compares every archive entry with Run24/test.2 and
+rejects changes outside the DexScreen class family and mod version metadata.
+That comparison is headless and has no screenshot.
+
+## Single unfinished check
+
+The production workflow downloads the immutable candidate artifact, verifies
+its exact hash, size and build commit, and compiles only the separate CI probe.
+It launches the installed `forgeclient` and `forgeserver` release entrypoints
+and verifies physical product class origins. The approved public Unyielding
+1.0.14-derived fixture remains unchanged: Minecraft 1.21.1, NeoForge 21.1.249,
+Java 21, Cobblemon 1.8.4+1.21.1, both Drippy 3.1.5 JARs and FancyMenu 3.9.12.
+
+The `world-visibility` profile opens Dex with real native Ctrl+J and observes
+the actual key chord and resulting screen. It uses PID/focus/coordinate-checked
+XTest mouse/keyboard events, with independent read-only product-state checks.
+No Dex callback, field write, replacement screen or reconstructed image is used.
+
+The focused 13 native actions cover search clearing/typing, second-row selection,
+Next and list wheel at each size, then compact detail wheel down/up and Close.
+Normal is 1024 x 768 / GUI scale 2. Compact is one explicitly synthetic
+in-session resize to 960 x 720 / GUI scale 3. These are CI settings, not a claim
+about Anya's personal settings. Native Bulbasaur must reach READY at both sizes.
+Close must return to the same ticking joined world and TCP connection.
+
+Original framebuffer scenarios are normal roster/model, compact roster/model,
+compact detail scrolling and returned world. All are indexed with exact product
+identity, verification commit/run, dimensions and capture scope. Their pixels
+need visual review: geometry, native input acknowledgment or an alpha constant
+alone does not establish visible world pixels. Dedicated-server and archive
+checks are headless and have no screenshots.
+
+## Preserved evidence and limits
+
+The one named production evidence artifact retains the complete pinned Run30
+batch and earlier originals with original identities and outcomes, including
+the passing test.2 header, cold-profile and cache recovery results. No warm,
+restart, resource-reload, damaged-entry, coexistence or map matrix is repeated.
+This document specifies the check; only completed workflow reports and original
+PNGs establish its outcome. It does not predeclare a visual/runtime pass.
+
+Exact live-pack parity is still unavailable: required companion 1766517/9598277
+returns HTTP 403 from the approved source; EMIAccelerator 1542062/8443308 is
+unavailable. EMI itself is 1.1.24+1.21.1+neoforge. Kotlin for Forge 5.13.0 remains
+the documented substitute for 5.12.0, and the two missing FancyMenu adventure
+button PNGs remain absent. No new private input or substitute artwork is added.
+
+Only the authorized isolated branch and standard free GitHub-hosted Ubuntu
+runner are used. Evidence contains allowlisted original game captures and
+bounded logs/results, without worlds, player records, raw artwork/dependencies,
+private configs or secrets. No local build/game, live/TEST/PC change, installation,
+paid runner, merge, release or repository-visibility change is part of this work.
