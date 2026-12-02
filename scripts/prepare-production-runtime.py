@@ -19,6 +19,7 @@ import signal
 import subprocess
 import sys
 import time
+import tomllib
 import urllib.request
 import uuid
 import zipfile
@@ -226,6 +227,13 @@ def main() -> int:
             raise RuntimeError("Production installation root must be fresh")
         LAUNCHER.mkdir(parents=True)
         atomic_json(LAUNCHER / "launcher_profiles.json", {"profiles": {}, "settings": {}, "version": 3})
+        with zipfile.ZipFile(args.probe_jar) as archive:
+            probe_metadata = tomllib.loads(archive.read("META-INF/neoforge.mods.toml").decode("utf-8"))
+        product_requirements = [entry for entry in probe_metadata.get("dependencies", {}).get("unyieldingdex_production_probe", [])
+                                if entry.get("modId") == "unyieldingdex"]
+        if len(product_requirements) != 1 or product_requirements[0].get("versionRange") != "[0.1.0-test.2]":
+            raise RuntimeError("Separate probe descriptor does not require the exact frozen test.2 candidate")
+        report["probe_product_requirement"] = product_requirements[0]
         for side, game in (("client", CLIENT), ("server", SERVER)):
             if any((game / folder).exists() for folder in ("world", "saves", ".unyieldingdex", "cache", "screenshots")):
                 raise RuntimeError("Production cold start requires fresh world, cache and screenshot paths")

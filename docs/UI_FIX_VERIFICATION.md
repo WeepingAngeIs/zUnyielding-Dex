@@ -77,3 +77,16 @@ Only the existing isolated branch and standard free hosted Ubuntu runner are
 used. There is no local game/build, live/TEST installation, paid runner, merge,
 release or repository-visibility change. Captures and bounded logs/results are
 consolidated; game assets, world/player files and credentials are excluded.
+
+## First attempt and narrow continuation
+
+Run 25 (`46833114149`, verification commit
+`48c61f18a7f3334f3cb774e4a4ec78b3e308e218`) stopped before the client probe: the
+separate probe's mod descriptor still required test.1. NeoForge rejected that
+dependency against the actual test.2 JAR; a Drippy missing-overlay exception
+followed the mod-loading rejection. Two original early-window frames and the
+failure logs remain in the consolidated batch. No UI result is claimed for it.
+
+The continuation changes only the probe's exact dependency range to test.2 and
+checks that descriptor before installing/launching the runtime. The product JAR
+and its hash remain unchanged. No previously passing cache matrix is repeated.

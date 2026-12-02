@@ -21,6 +21,6 @@ side="BOTH"
 [[dependencies.unyieldingdex_production_probe]]
 modId="unyieldingdex"
 type="required"
-versionRange="[0.1.0-test.1]"
+versionRange="[0.1.0-test.2]"
 ordering="AFTER"
 side="BOTH"

@@ -106,6 +106,19 @@ PRODUCTION_ATTEMPTS = (
      "capture_classification": "historical test.1 production originals: functional pass, GUI2 header occlusion observed",
      "capture_scope": "All41 original Run23 captures retain exact test.1 JAR/run/commit attribution. GUI2 header occlusion is real; GUI3 title was readable. Headless server checks have no screenshot. No native mouse-hit or detail-scrolling claim is added retroactively.",
      "provider_scope": "Run23 verified actual drippy_early_window provider instance and exact JAR, both Drippy artifacts/FancyMenu retained, genuine production client/server entrypoints and exact test.1 packaged origins."},
+    {"run": f"https://github.com/{REPOSITORY}/actions/runs/46833114149",
+     "commit": "48c61f18a7f3334f3cb774e4a4ec78b3e308e218", "artifact_id": 15580173469,
+     "zip_sha256": "dea38a7c3d9d80d0318e5c67c91cc69a2536980bafded54e0346827c46e980e5",
+     "metadata": {
+         "EVIDENCE.json": (687947, "7519bfb1b2fd254a1cd9db209931ca2f02b7db8f5231a4ec4858efb77307deaa"),
+         "README.md": (16779, "b9a115e635f569957a74c8d7c5b81eb16786a321c0c4a8495eb13142b28c8617"),
+     },
+     "current_files": 19, "current_captures": 2, "total_files": 365,
+     "inherited_directories": ["attempts/run-46810199229", "attempts/run-46811191590", "attempts/run-46812604678", "attempts/run-46816056820", "attempts/run-46818320133", "attempts/run-46820798124"],
+     "scope": "Failed first test.2 UI attempt before the client probe. The separate probe descriptor still required test.1, so NeoForge rejected its dependency on the actual test.2 product. The ensuing Drippy missing-overlay exception followed that mod-loading rejection; no title, Dex, native mouse/scrolling or joined-server result was reached. Candidate bytes were unchanged; the probe-only pin is corrected in the continuation.",
+     "capture_classification": "historical incomplete test.2 startup: two original early-window frames only",
+     "capture_scope": "Two actual game-window originals from Run25; no corrected-header or mouse/scrolling proof. Passing Run23 and Run17 history remains separately attributed.",
+     "provider_scope": "Run25 did not reach the independent Java provider-instance check; do not infer its successful later initialization from early pixels or the passing prior run."},
 )
 JAR = {"file": "unyielding-dex-0.1.0-test.2.jar", "bytes": 134172,
        "sha256": "c81115a98003e2ac7b29468e9bc61d3de57500bb56d440f7fb3a50aefb509c7f"}
