@@ -124,3 +124,74 @@ settling and independent resulting-state checks remain. No product bytes change.
 The full Run34 archive is pinned and retained inside the next evidence batch.
 Fresh startup and TCP join are necessary prerequisites in a new disposable
 runner; no passing cache or profile matrix is repeated.
+
+## Completed result: Run35
+
+[Run35](https://github.com/WeepingAngeIs/zUnyielding-Dex/actions/runs/46956642067)
+passed at verification commit `629139b4cca26bbc0d60f5fadbb4ca2454a679c2`, using
+the unchanged Run31/test.3 JAR identified above. The standard `ubuntu-24.04`
+GitHub-hosted runner compiled only the separate probe; both product-build jobs
+were skipped. The client passed 196 recorded assertions covering 72 distinct
+checks; the physical dedicated server passed 15 checks. Repeated assertion
+records while awaiting a framebuffer are not counted as separate test cases.
+
+Visual review of the original pixels confirms the joined terrain and sky are
+visible around the content and through the local panels at both actual sizes.
+The header remains at physical Y48, below the retained FancyMenu toolbar.
+Native buttons, search and row targets fit the canvas. Bulbasaur is visibly
+rendered at both sizes; the authoritative server reply remains `HIDDEN` for
+this unseen species rather than exposing spawn information. These captures
+come from the same real packaged-client run, not a separate visual demo.
+
+| Original scenario | Actual size | Verified scope |
+| --- | --- | --- |
+| `production-world-visibility-gui2-model.png` | 1024 x 768, GUI2 | Actual native search produced one Bulbasaur result, model READY and translucent panels over the joined world |
+| `production-world-visibility-compact-gui3-roster.png` | 960 x 720, GUI3 | Three visible rows, clear header, native search clear, row selection, Next and list-wheel return |
+| `production-world-visibility-compact-gui3-model.png` | 960 x 720, GUI3 | Native filtered result, actual model, readable controls and three full detail lines |
+| `production-world-visibility-compact-details-scrolled.png` | 960 x 720, GUI3 | Actual detail wheel moved offset 0 to 1 without paging; reverse wheel independently restored offset 0 |
+| `production-world-visibility-returned-world.png` | 960 x 720, GUI3 | Actual mouse Close returned to the same level and TCP connection; world time advanced from tick 906 to 1321 during the Dex check |
+
+Nine native actions completed in Run35, with request-to-acknowledgment
+observation times of 923–3167 ms. These include helper scheduling and are not
+an interaction-latency benchmark. The four separately passing GUI2 actions and
+roster original are reused from Run34. That earlier timeout remains recorded
+as an incomplete attempt; it has not been relabeled as a successful whole run.
+The compact size is a synthetic in-session fixture resize, not a claim about
+Anya's settings. Input itself used real XTest events and independent state checks.
+
+### One original evidence batch
+
+Artifact `15645494384`,
+`unyielding-dex-production-evidence-629139b4cca26bbc0d60f5fadbb4ca2454a679c2`,
+contains 40 new original captures and 454 originals across the retained batch.
+The downloaded original ZIP is 143,681,827 bytes, SHA-256
+`654b91060a9392dfabfad5f559725a733483ea537ca0b7224d94273ef9c23054`.
+All 873 indexed payload sizes and hashes were independently verified; collection
+and audit errors are empty. All 800 Run34 archive files are retained byte-for-byte,
+including its complete Run30 recovery history. No screenshots were reconstructed,
+cropped, annotated or otherwise edited. Per-image hashes, exact JAR identity,
+scenario, dimensions, commit and run are in `EVIDENCE.json`.
+
+### Practical limits retained
+
+This is a focused world-visibility and native-controls pass in the approved
+derived fixture, with real release entrypoints and a real loopback TCP server.
+The observed early provider is `drippy_early_window`, class
+`de.keksuccino.drippyloadingscreen.earlywindow.window.DrippyEarlyWindowProvider`;
+both Drippy JARs and FancyMenu remain present. Exact-input gaps listed above
+still prevent claiming complete live-pack parity. The test uses hosted software
+rendering and is not a performance benchmark for Anya's PC.
+
+HUD/chat text is also visible through the translucent panels; the compact model
+and scroll originals show a temporary advancement message behind the detail area.
+This pass establishes world visibility, geometry and controls, not perfect text
+contrast over every possible background. A future optional higher-contrast text
+backing could address that tradeoff without restoring a full-screen wash.
+The minimap in the returned-world image belongs to the fixture's existing Xaero
+mods; it does not establish a Dex map adapter or map-visibility-policy test.
+
+Cache recovery is still attributed to Run30/test.2, with all non-UI archive entries
+byte-identical in test.3. No recovery, restart, invalidation, map or coexistence
+matrix was repeated. The dedicated-server and archive-comparison results are
+headless and have no screenshots. No live/TEST/PC change, paid runner, installation,
+merge, release or additional private input was used.

@@ -20,16 +20,23 @@ JEI, REI or map mod is required.
 - Optional map interface uses the same portrait service and defaults to denying
   markers without explicit visibility evidence. **No live Xaero adapter is shipped.**
 
-This is a test build. See the [verified results](docs/RESULTS.md) for the exact JAR,
-run, original screenshots, measured cache behavior and remaining pack limits.
-The [verification method](docs/VERIFICATION.md) explains the fixture and its scope.
+The current test candidate is **unyielding-dex-0.1.0-test.3.jar**, built in
+[Run31](https://github.com/WeepingAngeIs/zUnyielding-Dex/actions/runs/46947955318).
+[Run35](https://github.com/WeepingAngeIs/zUnyielding-Dex/actions/runs/46956642067)
+passed the focused packaged-client world-visibility check at GUI2 and compact
+GUI3 with native controls and a real dedicated TCP join. See the
+[exact candidate, original images and scope](docs/WORLD_VISIBILITY_VERIFICATION.md).
+The prior header fix is retained; [cache recovery](docs/CACHE_RECOVERY_VERIFICATION.md)
+remains attributed to Run30/test.2 with byte-identical non-UI code in test.3.
 
-The [consolidated evidence artifact](https://github.com/WeepingAngeIs/zUnyielding-Dex/actions/runs/46550701621/artifacts/15440794305)
-contains 45 original screenshots with per-file provenance: the completed baseline,
-successful derived-pack cold/warm clients with real Alloette Vex artwork, and one
-retained earlier failure frame. Headless checks have separate logs/results. The
-derived pack has documented omissions and uses an integrated client world; see
-the results before treating it as exact Unyielding or remote-server parity.
+The [consolidated evidence artifact](https://github.com/WeepingAngeIs/zUnyielding-Dex/actions/runs/46956642067/artifacts/15645494384)
+contains 40 Run35 originals and 454 originals across the retained batch, including
+earlier passing and incomplete attempts with their original identities. Headless
+checks have separate logs/results and no screenshots. Exact live-pack parity is
+still limited by documented missing inputs. The
+[earlier development-launcher results](docs/RESULTS.md) and
+[verification method](docs/VERIFICATION.md) retain their narrower original scope;
+they are not relabeled as packaged-client or complete live-pack proof.
 
 ## Controls
 
