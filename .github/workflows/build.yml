@@ -173,8 +173,8 @@ jobs:
       - name: Retain previous packaged-launch attempts
         uses: actions/download-artifact@v4
         with:
-          name: unyielding-dex-production-evidence-32620bcdf5f3725e667ddf974cadeb3be61bae83
-          run-id: 46812604678
+          name: unyielding-dex-production-evidence-f19fb5c0ff71ff22ddbe9b8edfabb465ebdafc04
+          run-id: 46816056820
           github-token: ${{ github.token }}
           path: build/previous-production-evidence
       - name: Compile only the separate production probe
@@ -189,6 +189,10 @@ jobs:
         id: production_prepare
         timeout-minutes: 16
         run: python3 scripts/prepare-production-runtime.py --product-jar build/verified-dex/unyielding-dex-0.1.0-test.1.jar --deadline-seconds 900
+      - name: Bound additional swap on the disposable hosted runner
+        id: hosted_swap
+        timeout-minutes: 3
+        run: python3 scripts/prepare-hosted-swap.py
       - name: Production packaged-JAR cold startup and joined UI
         id: production_runtime
         timeout-minutes: 26
@@ -202,6 +206,7 @@ jobs:
           PRODUCTION_COMPILE_OUTCOME: ${{ steps.probe_compile.outcome }}
           PRODUCTION_PACK_OUTCOME: ${{ steps.production_pack.outcome }}
           PRODUCTION_PREPARE_OUTCOME: ${{ steps.production_prepare.outcome }}
+          PRODUCTION_MEMORY_OUTCOME: ${{ steps.hosted_swap.outcome }}
           PRODUCTION_RUNTIME_OUTCOME: ${{ steps.production_runtime.outcome }}
         run: python3 scripts/collect-production-evidence.py --previous build/previous-run17-evidence --previous-production build/previous-production-evidence
       - uses: actions/upload-artifact@v4

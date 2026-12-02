@@ -189,6 +189,7 @@ the following separated scopes:
 | `attempts/run-46810199229/` | The failed first installed-release attempt: its 17 new payloads, four original early-window captures included, plus two unchanged source metadata files. The nested Run17 copy is not duplicated. |
 | `attempts/run-46811191590/` | The failed second installed-release attempt: its 13 new log/report payloads plus two unchanged source metadata files. **No new screenshot was produced.** |
 | `attempts/run-46812604678/` | The incomplete third installed-release attempt: 41 new payloads, including 27 original captures, plus two unchanged source metadata files. Actual packaged product/provider identity passed; the Xaero update prompt blocked the settled-title milestone. |
+| `attempts/run-46816056820/` | The incomplete fourth installed-release attempt: 50 new payloads, including 31 original startup/prompt/title captures, plus two unchanged source metadata files. Server-side TCP login passed separately; a host memory guard stopped the client before completed world/Dex evidence. |
 
 The early capture helper uses `XGetImage` on the game-owned window itself; it
 never captures the root display/desktop. It uses bounded original pixel dimensions
@@ -386,6 +387,87 @@ No original source manifest, screenshot or report is rewritten. Every retained
 capture remains attributed to its own run and actual reached scenario; the new
 annotation records both the verified startup identity and the incomplete later
 coverage.
+
+### Retained incomplete installed-release attempt: Run21
+
+[Run 46816056820](https://github.com/WeepingAngeIs/zUnyielding-Dex/actions/runs/46816056820),
+verification commit `f19fb5c0ff71ff22ddbe9b8edfabb465ebdafc04`, completed the genuine
+cold-title milestone **250.36 seconds** after the runtime harness started. It
+retained the exact product and both Drippy/FancyMenu baseline inputs, observed
+the production runtime/provider identity, and continued the actual startup
+prompts using the reviewed native handlers.
+
+FancyMenu's visible welcome close control was invoked through its public mouse
+handler, after an original screenshot. Its normal hook also requested the public
+FancyMenu documentation URL and updated its own welcome option; that side effect
+is recorded rather than represented as a suppressed hook or proof of a browser
+opening. After the welcome modal was observed absent, the visible Xaero **No**
+button callback returned to the native title. No auto-update, mod-page, changelog,
+ignore-version, download or installation branch was selected. These are observed
+native programmatic handlers, not independent physical mouse-hit tests.
+
+The **31 new original captures** comprise 24 native X11 window PNGs and seven
+Minecraft framebuffers: two later Drippy loading overlays, four before/after
+prompt-continuation images, and `runtime/production-cold-title-original.png`.
+The original welcome-before image catches a partial transition; it is not a
+clear full-modal or close-X screenshot. Exact native handler metadata records
+the normal dismissal, the following image shows the uncovered Xaero prompt,
+and Run20 retains the earlier clear full modal. The continuation now waits for
+one second of stable native geometry, GUI scale/canvas and underlying screen
+before requesting this before-close capture; the existing 45-second bound remains.
+The settled title was captured before its readiness marker was written. It has an
+actual **1024 × 768** physical window and **639 × 480** logical canvas; configured
+GUI scale is **2**, while the observed title scale is **1.6031250000000001**.
+The earlier loader/prompt frames were 512 × 384 logical at actual scale 2.0.
+These exact per-frame observations avoid assuming that the configured integer
+always equals the effective scale. Anya's ordinary setting remains unconfirmed.
+
+The matching installed dedicated server separately completed **15 headless checks**,
+with `forgeserver`, both production flags true, the exact product JAR, and an actual
+TCP login observed on the server. Its connection report records
+`memory_connection=false`, `dex_reply_channel=true`, and native Bulbasaur progress
+`UNSEEN`, without recording the player's identity. **There is no screenshot of
+these headless server checks.** The startup/title images do not prove them.
+
+The host memory guard then stopped stage `native_remote_join`; the runtime harness
+ended after **496.112 seconds**. The latest serialized client report was still
+`status="running"`, `state="connecting"`, `passed=false`, with 27 passed checks
+and zero failed checks. This is an unfinished snapshot, not a completed client
+result. The launcher report marks the attempt **incomplete** and the Actions runtime
+step failed. Server-side TCP login and channel negotiation are retained as their
+own successful observations, without being promoted to a completed client world
+join, native progress readiness or Dex entry. There is no client joined-world
+screenshot, Ctrl+J result or Dex header/control/model result from this run, and
+the proven cache matrix was not repeated.
+
+The exact [artifact 15573417690](https://github.com/WeepingAngeIs/zUnyielding-Dex/actions/runs/46816056820/artifacts/15573417690)
+is **24,932,819 bytes**, SHA-256
+`f8a39aff13562800d61d8f84f15a11b19b1363672c6f72421de54cc1fe1b8b91`.
+Its 218 payload records contain 168 already retained historical/attempt files and
+50 new Run21 payloads. The collector accepts its exact cumulative metadata,
+preserves all existing paths/scopes, and adds the 50 originals plus two unchanged
+source metadata files under `attempts/run-46816056820/`:
+
+| Original metadata | Bytes | SHA-256 |
+| --- | --- | --- |
+| `EVIDENCE.json` | 367,745 | `14d90da0896b5a33069bb4a5e2fc1f43303e75aee75ef92f747f5a32061e076f` |
+| `README.md` | 19,614 | `ec46f5ddfdb7c297da2bbf6a5367480710f72310be49acfcd68d9c5eb5fa1e4c` |
+
+All 31 current capture records retain their original run, commit, hashes, scenario,
+GUI dimensions and source reports. Previous images and headless observations keep
+their own origins; no image is relabeled as a completed client join or Dex test.
+
+The next hosted attempt may reserve a fixed **4 GiB additional ephemeral swap**
+after this observed capacity stop. This is an adjustment to the disposable free
+runner's memory backing, with the existing **10 GiB client / 3 GiB server heap
+ceilings and memory/time guards unchanged**. It does not replace either Drippy
+artifact, FancyMenu, the exact Dex JAR or the approved fixture. Actual pre/post
+memory, free disk, swap and enabled capacity are recorded in
+`current/build/production/hosted-swap.json`, and the manifest separately records
+the `PRODUCTION_MEMORY_OUTCOME` step. Preparation is not claimed successful until
+that run's report confirms it. The swapfile itself is never included in evidence;
+this preparation is headless and has no screenshot. Run21's incomplete client
+join remains unchanged in the retained history.
 
 #### Run20 missing artwork and observed memory
 

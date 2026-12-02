@@ -65,6 +65,19 @@ PRODUCTION_ATTEMPTS = (
      "capture_classification": "historical incomplete production startup: original early/later loading and blocking Xaero/FancyMenu prompts; not a passing Dex or joined-server result",
      "capture_scope": "Original Run20 game-window/framebuffer evidence with its exact scenario and dimensions. Runtime product identity and Drippy provider origin were verified, but the attempt stopped with Xaero's update screen and FancyMenu's welcome modal present before a passing settled-title milestone, Dex or joined server.",
      "provider_scope": "Run20 read the actual drippy_early_window provider instance, exact DrippyEarlyWindowProvider class and physical early-module JAR: 133978 bytes, SHA-256 7ea6fd30ccb87a6532c66af5472e7d8dccd1d66da944081fda8050701e232870. This verified startup identity does not imply later title/Dex/join completion."},
+    {"run": f"https://github.com/{REPOSITORY}/actions/runs/46816056820",
+     "commit": "f19fb5c0ff71ff22ddbe9b8edfabb465ebdafc04", "artifact_id": 15573417690,
+     "zip_sha256": "f8a39aff13562800d61d8f84f15a11b19b1363672c6f72421de54cc1fe1b8b91",
+     "metadata": {
+         "EVIDENCE.json": (367745, "14d90da0896b5a33069bb4a5e2fc1f43303e75aee75ef92f747f5a32061e076f"),
+         "README.md": (19614, "ec46f5ddfdb7c297da2bbf6a5367480710f72310be49acfcd68d9c5eb5fa1e4c"),
+     },
+     "current_files": 50, "current_captures": 31, "total_files": 218,
+     "inherited_directories": ["attempts/run-46810199229", "attempts/run-46811191590", "attempts/run-46812604678"],
+     "scope": "Incomplete fourth installed-release attempt. Actual production identity/provider, native prompt continuation and the settled cold title passed, with 31 original captures. The dedicated server separately passed 15 headless checks and observed an actual TCP login plus the optional Dex reply channel. The host memory guard stopped native_remote_join; the latest client report remained connecting, with no client-world/native-progress completion, Ctrl+J Dex entry, header/control/model result. Server login is not promoted to a complete client join.",
+     "capture_classification": "historical incomplete production attempt: original early/later loading, native prompt continuation and settled title; no client-world or Dex image",
+     "capture_scope": "Original Run21 client-owned window/framebuffer evidence for its recorded startup, FancyMenu/Xaero prompt or settled-title scenario. Its welcome-before image catches a partial transition, not a clear full-modal/close-X view; native handler metadata records the dismissal and Run20 retains a clear full modal. The actual server TCP-login result is separate headless evidence with no screenshot. The client still lacked a completed joined-world/Dex observation when the memory guard ended the attempt.",
+     "provider_scope": "Run21 retained the verified actual drippy_early_window provider and exact staged product JAR identity. The settled-title milestone passed; this does not imply that the later client-world join or Dex entry completed."},
 )
 JAR = {"file": "unyielding-dex-0.1.0-test.1.jar", "bytes": 133738,
        "sha256": "5c0e8a64c011447171cb7758726040e1a27b4472eb61559fd511518e492f3e2f"}
@@ -388,6 +401,16 @@ def main():
                 "checks": len(checks), "passed_checks": sum(item.get("passed") is True for item in checks),
                 "failed_checks": sum(item.get("passed") is False for item in checks),
                 "coverage": report.get("coverage", report.get("scope")), "no_screenshot_for_headless_checks": "server" in name}
+    memory_report = observations.get("build/production/hosted-swap.json", {})
+    memory_preparation = {
+        "step_outcome": os.environ.get("PRODUCTION_MEMORY_OUTCOME", "not reported"),
+        "report_present": bool(memory_report),
+        "report": "current/build/production/hosted-swap.json" if memory_report else None,
+        "reported_status": memory_report.get("status", "not reported"),
+        "reported_scope": memory_report.get("scope", "No hosted-memory report is present; no enabled swap capacity is inferred."),
+        "headless": True, "screenshot": "none: hosted memory preparation is headless",
+        "runtime_scope": "Memory preparation does not establish client title, joined-world, Dex or cache success; those outcomes remain separate.",
+    }
     manifest = {
         "schema": 1, "project": "Unyielding Dex", "run": run_url, "commit": commit,
         "run_attempt": os.environ.get("GITHUB_RUN_ATTEMPT", "1"),
@@ -407,6 +430,8 @@ def main():
         "probe_compile_outcome": os.environ.get("PRODUCTION_COMPILE_OUTCOME", "not reported"),
         "pack_prepare_outcome": os.environ.get("PRODUCTION_PACK_OUTCOME", "not reported"),
         "prepare_outcome": os.environ.get("PRODUCTION_PREPARE_OUTCOME", "not reported"),
+        "memory_prepare_outcome": memory_preparation["step_outcome"],
+        "hosted_memory_preparation": memory_preparation,
         "runtime_outcome": os.environ.get("PRODUCTION_RUNTIME_OUTCOME", "not reported"),
         "current_report_scopes": report_scopes,
         "current_original_capture_count": len(current),
@@ -424,7 +449,7 @@ def main():
         f"Exact test JAR: `{JAR['file']}` ({JAR['bytes']:,} bytes), SHA-256 `{JAR['sha256']}`.", "",
         manifest["exact_test_jar"]["identity_scope"], "", manifest["fixture_scope"], "",
         "## What this run actually reached", "",
-        f"Probe compilation: **{manifest['probe_compile_outcome']}**. Public pack preparation: **{manifest['pack_prepare_outcome']}**. Installed runtime preparation: **{manifest['prepare_outcome']}**. Runtime step: **{manifest['runtime_outcome']}**.", "",
+        f"Probe compilation: **{manifest['probe_compile_outcome']}**. Public pack preparation: **{manifest['pack_prepare_outcome']}**. Installed runtime preparation: **{manifest['prepare_outcome']}**. Hosted memory preparation: **{manifest['memory_prepare_outcome']}**. Runtime step: **{manifest['runtime_outcome']}**.", "",
         "Read the original `runtime/production-client.json`, `runtime/production-server.json` and `current/build/production/` reports for actual observations and failed/incomplete checks. Artifact collection by itself is not a passing test.", "",
         manifest["runtime_loading_required"], "", manifest["baseline_required"], "",
         "## Original captures from this run", "",
@@ -455,6 +480,12 @@ def main():
                 f"- [Unchanged original source manifest]({prefix}/source-EVIDENCE.json)", ""]
             if attempt["captures"] == 0:
                 lines += ["**No screenshot was produced by this attempt.** Its logs/results describe the failure; images retained from other runs do not cover it.", ""]
+    lines += ["## Hosted memory preparation", "",
+              f"Step outcome: **{memory_preparation['step_outcome']}**. Original report status: **{memory_preparation['reported_status']}**.", "",
+              str(memory_preparation["reported_scope"]), "", memory_preparation["screenshot"], "",
+              memory_preparation["runtime_scope"], ""]
+    if memory_preparation["report"]:
+        lines += [f"[Original hosted-memory preparation report]({memory_preparation['report']})", ""]
     lines += ["## Exact input gaps", "",
               "- Required original Unyielding companion: project `1766517`, file `9598277`; the approved exact artifact returned HTTP 403. This is a limitation of the derived fixture, not an assertion that the original companion is optional.",
               "- EMIAccelerator: project `1542062`, file `8443308`; original exact pin unavailable. See current provenance for the actual recipe-viewer artifact, if present.", "",

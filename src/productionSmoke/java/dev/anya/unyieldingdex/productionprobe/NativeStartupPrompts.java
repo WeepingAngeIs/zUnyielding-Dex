@@ -37,6 +37,7 @@ final class NativeStartupPrompts {
     private static final String XAERO_BEFORE = "native-xaero-update-before-no";
     private static final String XAERO_AFTER = "native-xaero-update-dismissed";
     private static final long MAX_WAIT_NANOS = 45_000_000_000L;
+    private static final long WELCOME_SETTLE_NANOS = 1_000_000_000L;
     private static final Map<String, String> CLASS_HASHES = Map.of(
         HANDLER, "116b081d33ee3bed4fe4dcffcceaecf5cb93dadffeefa4f0626680e64502769a",
         WINDOW, "06af875ec944e5f0f36c25f9cea7d2a561e1fa6f7bd2436b6404e6abc77b129c",
@@ -54,7 +55,12 @@ final class NativeStartupPrompts {
     private boolean welcomeSeen, welcomeAttempted, welcomeReturned, welcomeClosed;
     private boolean xaeroSeen, xaeroAttempted, xaeroReturned, xaeroClosed;
     private long started;
+    private WelcomeGeometry welcomeGeometry;
+    private long welcomeGeometrySince;
     private String failure;
+
+    private record WelcomeGeometry(int x, int y, int width, int height, int border, int titleHeight,
+                                   int logicalWidth, int logicalHeight, double guiScale, String screen) {}
 
     NativeStartupPrompts(ProbeEvidence output) { this.output = output; }
 
@@ -142,6 +148,22 @@ final class NativeStartupPrompts {
         require(x >= 0 && y >= 0 && width > 0 && height > 0 && border >= 0 && titleHeight >= 4 && titleHeight <= 64
             && x + width <= minecraft.getWindow().getGuiScaledWidth() && y + height <= minecraft.getWindow().getGuiScaledHeight(),
             "The actual welcome window/titlebar bounds are not within the native GUI canvas");
+        // Run 21 caught the welcome body during its initial layout/underlying-screen transition.
+        // Observe a settled native window before requesting its original frame or sending input.
+        var geometry = new WelcomeGeometry(x, y, width, height, border, titleHeight,
+            minecraft.getWindow().getGuiScaledWidth(), minecraft.getWindow().getGuiScaledHeight(),
+            minecraft.getWindow().getGuiScale(), screenName(minecraft));
+        long now = System.nanoTime();
+        if (!geometry.equals(welcomeGeometry)) {
+            welcomeGeometry = geometry;
+            welcomeGeometrySince = now;
+        }
+        long settledNanos = now - welcomeGeometrySince;
+        observed.put("welcome_geometry_stable_millis", settledNanos / 1_000_000.0);
+        observed.put("welcome_geometry_required_stable_millis", WELCOME_SETTLE_NANOS / 1_000_000L);
+        if (settledNanos < WELCOME_SETTLE_NANOS) {
+            return result(Status.WAITING, "Waiting one second for the actual welcome window, GUI scale and underlying screen to settle before capture or input");
+        }
         // Exact pinned PiPWindow hit-test: its close slot is the rightmost title-height square,
         // inset by the border. Public body geometry supplies the scaled border/title height.
         double clickX = x + width - border - titleHeight / 2.0;
@@ -161,6 +183,7 @@ final class NativeStartupPrompts {
         action.put("input_point", Map.of("logical_x", clickX, "logical_y", clickY,
             "physical_x", clickX * minecraft.getWindow().getGuiScale(), "physical_y", clickY * minecraft.getWindow().getGuiScale()));
         action.put("geometry_basis", "Actual public window/body getters and the pinned PiPWindow close-slot hit-test; no fixed screenshot coordinate");
+        action.put("geometry_stable_millis_before_input", settledNanos / 1_000_000.0);
         action.put("method", HANDLER + ".mouseClicked(double,double,int), then .mouseReleased(double,double,int)");
         action.put("native_side_effect", "The pinned ordinary welcome-close hook requests https://docs.fancymenu.net via xdg-open on Linux and updates its own welcome option. The probe does not call the documentation button, edit that option, suppress the hook, or assert browser success. Any logged opener failure remains in the client log.");
         observed.put("welcome_action_candidate", action);
