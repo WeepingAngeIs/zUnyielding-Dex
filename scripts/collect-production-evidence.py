@@ -147,13 +147,28 @@ PRODUCTION_ATTEMPTS = (
      "capture_classification": "historical passing test.2 GUI2 and resized-compact UI originals",
      "capture_scope": "All43 original Run27 captures remain unaltered at their original commit and candidate hash. Header, model, native Next and compact detail scroll scenarios are actual rendered evidence. The15 headless server checks and build/archive comparisons have no screenshots. The current run must separately establish a saved-GUI3 cold first-open result.",
      "provider_scope": "Run27 independently verified the actual drippy_early_window provider and exact JAR, retained both Drippy artifacts and FancyMenu, exact test.2 class origins and real production client/server entrypoints."},
+    {"run": f"https://github.com/{REPOSITORY}/actions/runs/46848288227",
+     "commit": "e902aa06279b0a71897a537e2288616f9c7197c1", "artifact_id": 15588555809,
+     "zip_sha256": "834fbca6f2e8462cfff8bf12ab5d38991dca9e0646568c38c7808b27ef3bc79d",
+     "metadata": {
+         "EVIDENCE.json": (1097856, "556561059c5b98f5191aa55cdda85aef1f265a6fd4fee55116823354d62f3444"),
+         "README.md": (33591, "3089253e96a626c4cc272c23cc6266112108ab08c6fa76ff061de04a66fde91f"),
+     },
+     "current_files": 69, "current_captures": 37, "total_files": 585,
+     "inherited_directories": ["attempts/run-46810199229", "attempts/run-46811191590", "attempts/run-46812604678", "attempts/run-46816056820", "attempts/run-46818320133", "attempts/run-46820798124", "attempts/run-46833114149", "attempts/run-46833848650", "attempts/run-46835880181"],
+     "runtime_outcome": "success",
+     "classification": "historical passing test.2 saved-GUI3 cold profile and first native Dex opening",
+     "scope": "Passing frozen test.2 installed-release cold startup with GUI3 saved before the JVM, zero probe resizes/scale changes, actual Drippy provider and dedicated TCP join. First native Ctrl+J opened the inset Dex at1024x768/GUI3; a native search hit/typing produced Bulbasaur and mouse Close returned to the same world.94 client records and15 headless server checks passed. No wheel or cache matrix was repeated.",
+     "capture_classification": "historical passing test.2 saved-GUI3 first-open originals",
+     "capture_scope": "All37 original Run28 captures retain their exact candidate/run/commit. First-open and native model pixels show the header at physicalY48 below FancyMenu. Startup timing includes full-pack initialization on a shared hosted runner; entry timing includes external helper scheduling. Headless server checks have no screenshot. This run did not inject a cache fault or prove changed-asset invalidation.",
+     "provider_scope": "Run28 independently verified actual drippy_early_window, its exact133978-byte early JAR, both Drippy3.1.5 artifacts/FancyMenu3.9.12, exact packaged test.2 class origins and production client/server entrypoints."},
 )
 JAR = {"file": "unyielding-dex-0.1.0-test.2.jar", "bytes": 134172,
        "sha256": "c81115a98003e2ac7b29468e9bc61d3de57500bb56d440f7fb3a50aefb509c7f"}
 SOURCE_COMMIT = "811bb8fa8eb2263771fe855a653786f9ec882b5f"
 MAX_FILE_BYTES = 32 * 1024 * 1024
-# Run27 already contains179.5MB of unchanged history. Keep that complete batch
-# plus this focused profile attempt within a fixed256MiB budget; per-file bounds
+# Run28 already contains199.9MB of unchanged history. Keep that complete batch
+# plus this focused recovery attempt within a fixed256MiB budget; per-file bounds
 # and strict payload/privacy allowlists remain unchanged.
 MAX_TOTAL_BYTES = 256 * 1024 * 1024
 SECRET_MARKERS = re.compile(rb"(?:github_pat_[A-Za-z0-9_]{30,}|gh[pousr]_[A-Za-z0-9]{30,}|-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----|Authorization:\s*Bearer\s+[^\s]{20,})", re.IGNORECASE)

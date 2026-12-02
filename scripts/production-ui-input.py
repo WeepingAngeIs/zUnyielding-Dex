@@ -1,4 +1,4 @@
-"""Send one bounded real mouse/wheel/text action to the hosted Java-owned window.
+"""Send one bounded real UI action or fixed recovery key to the hosted Java-owned window.
 
 The separate Java probe supplies current widget geometry and independently checks
 the resulting product state. No product callback, screen setter or clipboard is
@@ -62,18 +62,39 @@ def main():
                 or request.get("commit") != os.environ["GITHUB_SHA"]
                 or str(request.get("run_id")) != os.environ["GITHUB_RUN_ID"]
                 or request.get("pid") != args.pid
-                or not isinstance(request.get("request_id"), int) or not 1 <= request["request_id"] <= 80
-                or request.get("screen") != "dev.anya.unyieldingdex.client.DexScreen"):
+                or not isinstance(request.get("request_id"), int) or not 1 <= request["request_id"] <= 80):
             raise RuntimeError("UI request identity/readiness does not match the current candidate")
         operation = request.get("operation")
-        if operation not in {"move", "click", "scroll", "text"}:
+        if operation not in {"move", "click", "scroll", "text", "reload", "reopen"}:
             raise RuntimeError("Unreviewed native UI operation")
+        world_keys = operation in {"reload", "reopen"}
+        if world_keys:
+            expected_id = 2 if operation == "reload" else 3
+            expected_name = "resource-reload" if operation == "reload" else "reopen-after-reload"
+            if (request.get("screen") != "none" or request.get("world_ready") is not True
+                    or request.get("profile") != "cache-recovery" or request["request_id"] != expected_id
+                    or request.get("name") != "cache-recovery-" + expected_name):
+                raise RuntimeError("Fixed recovery keys require the observed unobscured joined world and exact sequence")
+        elif request.get("screen") != "dev.anya.unyieldingdex.client.DexScreen":
+            raise RuntimeError("Native pointer/search actions require the actual Dex screen")
         text = request.get("text", "")
         if not isinstance(text, str) or not re.fullmatch(r"[a-z0-9]{0,32}", text):
             raise RuntimeError("Only bounded literal test search text is allowed")
         wheel = request.get("wheel", 0)
         if not isinstance(wheel, int) or abs(wheel) > 3 or (operation == "scroll" and wheel == 0):
             raise RuntimeError("Wheel request exceeds its bound")
+        if world_keys:
+            fault_path = evidence / "production-cache-recovery-fault.json"
+            if (request.get("profile") != "cache-recovery" or text or wheel or request.get("shift")
+                    or fault_path.is_symlink() or not fault_path.is_file() or fault_path.stat().st_size > 32768):
+                raise RuntimeError("Fixed recovery keys require the reviewed single-entry fault receipt")
+            fault_bytes = fault_path.read_bytes()
+            fault = json.loads(fault_bytes)
+            if (hashlib.sha256(fault_bytes).hexdigest() != request.get("fault_receipt_sha256")
+                    or fault.get("fault_kind") != "single-checksum-byte" or fault.get("simulated") is not True
+                    or fault.get("product_sha256") != PRODUCT_SHA or fault.get("pid") != args.pid
+                    or fault.get("run_id") != os.environ["GITHUB_RUN_ID"] or fault.get("commit") != os.environ["GITHUB_SHA"]):
+                raise RuntimeError("Recovery fault receipt does not match this exact native input request")
         report.update(request_id=request["request_id"], request_sha256=hashlib.sha256(payload).hexdigest(),
                       name=request["name"], operation=operation, request=request)
         x, display, error_handler = helper.open_x11()
@@ -151,15 +172,18 @@ def main():
             else: pressed_keys.remove(code)
             sync()
 
-        move(target_x, target_y)
-        pointer_root, pointer_child = C.c_ulong(), C.c_ulong()
-        root_x, root_y, local_x, local_y, mask = C.c_int(), C.c_int(), C.c_int(), C.c_int(), C.c_uint()
-        if (not x.XQueryPointer(display, window, C.byref(pointer_root), C.byref(pointer_child),
-                C.byref(root_x), C.byref(root_y), C.byref(local_x), C.byref(local_y), C.byref(mask))
-                or local_x.value != target_x or local_y.value != target_y):
-            raise RuntimeError("Actual pointer did not reach the observed native target")
-        report["pointer_at_target_verified"] = True
-        report["observed_target_local_pixels"] = [local_x.value, local_y.value]
+        if world_keys:
+            report["pointer_scope"] = "Keyboard-only action in the observed joined world; no pointer motion or hit claim"
+        else:
+            move(target_x, target_y)
+            pointer_root, pointer_child = C.c_ulong(), C.c_ulong()
+            root_x, root_y, local_x, local_y, mask = C.c_int(), C.c_int(), C.c_int(), C.c_int(), C.c_uint()
+            if (not x.XQueryPointer(display, window, C.byref(pointer_root), C.byref(pointer_child),
+                    C.byref(root_x), C.byref(root_y), C.byref(local_x), C.byref(local_y), C.byref(mask))
+                    or local_x.value != target_x or local_y.value != target_y):
+                raise RuntimeError("Actual pointer did not reach the observed native target")
+            report["pointer_at_target_verified"] = True
+            report["observed_target_local_pixels"] = [local_x.value, local_y.value]
         if request.get("shift") is True:
             key("Shift_L", True)
         if operation in {"click", "text"}:
@@ -179,6 +203,20 @@ def main():
             for character in text:
                 key(character, True)
                 key(character, False)
+        if operation == "reload":
+            key("F3", True)
+            key("t", True)
+            key("t", False)
+            key("F3", False)
+            report["fixed_keys"] = ["F3", "t"]
+            report["reload_scope"] = "One actual native resource-reload shortcut after the verified simulated cache fault; no reload API call"
+        if operation == "reopen":
+            key("Control_L", True)
+            key("j", True)
+            key("j", False)
+            key("Control_L", False)
+            report["fixed_keys"] = ["Control_L", "j"]
+            report["reopen_scope"] = "Actual configured Ctrl+J from the joined world after reload; no screen setter or widget callback"
         if request.get("shift") is True:
             key("Shift_L", False)
         # Keep wheel input over its actual viewport until the Java probe observes
@@ -186,7 +224,7 @@ def main():
         # Other actions park below controls to avoid navigation hover tooltips.
         if operation == "scroll":
             report["cursor_retained_at_scroll_target"] = True
-        else:
+        elif not world_keys:
             move(attributes.width - 3, attributes.height - 3)
             report["cursor_parked_local_pixels"] = [attributes.width - 3, attributes.height - 3]
         report.update(outcome="events-sent", events_sent=True)

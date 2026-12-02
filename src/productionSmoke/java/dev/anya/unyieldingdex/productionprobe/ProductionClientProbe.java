@@ -71,6 +71,7 @@ public final class ProductionClientProbe {
     private static NativeStartupPrompts startupPrompts;
     private static final NativeOriginOnboarding ORIGINS = new NativeOriginOnboarding();
     private static NativeDexInteractions nativeUi;
+    private static NativeCacheRecovery cacheRecovery;
     private static long requestedEntryNanos;
     private static long observedEntryNanos;
     private static boolean actionDone;
@@ -144,7 +145,7 @@ public final class ProductionClientProbe {
             long limit = switch (stage) {
                 case COLD_TITLE, WAIT_SERVER -> 12 * 60_000L;
                 case CONNECTING, ONBOARDING -> 4 * 60_000L;
-                case NATIVE_UI -> 5 * 60_000L;
+                case NATIVE_UI -> ProductionProbe.cacheRecoveryProfile() ? 8 * 60_000L : 5 * 60_000L;
                 case WAIT_ENTRY -> 45_000L;
                 default -> 30_000L;
             };
@@ -185,7 +186,11 @@ public final class ProductionClientProbe {
     private static void initialize(Minecraft minecraft) throws Exception {
         evidence.runtimeIdentity();
         String profile = System.getProperty(ProductionProbe.PREFIX + "profile", "native-ui");
-        evidence.require("recognized-production-profile", Set.of("native-ui", "cold-gui3").contains(profile), profile);
+        evidence.require("recognized-production-profile", Set.of("native-ui", "cold-gui3", "cache-recovery").contains(profile), profile);
+        if (ProductionProbe.cacheRecoveryProfile()) {
+            coverage.put("cache_recovery", "pending one simulated owned checksum fault followed by actual native F3+T and packaged runtime recovery");
+            coverage.put("controls", "pending actual mouse Close, native F3+T in the joined world and native Ctrl+J reopening; completed Run27 controls are retained without repeat");
+        }
         if (ProductionProbe.coldGui3Profile()) {
             coldProfile.put("name", "cold-gui3");
             coldProfile.put("scope", "Fresh disposable options file saved at GUI3 before the client JVM starts. First native Dex opening without a probe GUI-scale mutation or window resize. Not a new mouse/wheel or cache matrix.");
@@ -501,11 +506,21 @@ public final class ProductionClientProbe {
         if (stageTicks < 12) return;
         evidence.report.put("dex_initial_window", window(minecraft));
         observeColdProfile(minecraft, "first-dex-open");
-        nativeUi = new NativeDexInteractions(evidence, ProductionClientProbe::capture);
+        if (ProductionProbe.cacheRecoveryProfile()) cacheRecovery = new NativeCacheRecovery(evidence, ProductionClientProbe::capture);
+        else nativeUi = new NativeDexInteractions(evidence, ProductionClientProbe::capture);
         enter(Stage.NATIVE_UI);
     }
 
     private static void nativeUi(Minecraft minecraft) throws Exception {
+        if (cacheRecovery != null) {
+            if (!cacheRecovery.poll(minecraft)) return;
+            coverage.put("cache_recovery", "One explicitly simulated checksum-byte fault was detected by the real packaged cache; the visible native portrait regenerated once and the untouched control was a disk hit. Other cache-file contents and the approved resource stack stayed unchanged.");
+            coverage.put("controls", "Actual mouse Close preceded native F3+T in the joined world; actual Ctrl+J reopened the Dex and actual mouse Close returned to the same joined world after recovery. Run27's full mouse/wheel suite was not repeated.");
+            coverage.put("model", "Original visible native Bulbasaur before and after actual single-entry cache recovery; unchanged Ivysaur disk reuse is established by independent per-handle and disk counters");
+            coverage.put("header_occlusion", "GUI3 recovery originals retain the existing inset; previously passing GUI matrices remain separately attributed");
+            enter(Stage.FINISH);
+            return;
+        }
         if (!nativeUi.poll(minecraft)) return;
         if (ProductionProbe.coldGui3Profile()) {
             coverage.put("controls", "First native search hit/typing at the saved GUI3 startup scale independently produced Bulbasaur; actual Close returned to the same joined world. Run27's broader input matrix is retained, not repeated.");
@@ -530,7 +545,9 @@ public final class ProductionClientProbe {
         evidence.report.put("matching_server_connection", server);
         evidence.require("server-independently-observed-client-join", server.has("passed") && server.get("passed").getAsBoolean(),
             "Separate dedicated process reports native TCP login and negotiated Dex reply channel");
-        evidence.report.put("gui_scope", ProductionProbe.coldGui3Profile()
+        evidence.report.put("gui_scope", ProductionProbe.cacheRecoveryProfile()
+            ? "Saved GUI3 in the approved derived fixture, focused on one corrupted-cache recovery through native F3+T. Actual dimensions are attached to originals; previous GUI2/compact/profile results are retained, not rerun as matrices."
+            : ProductionProbe.coldGui3Profile()
             ? "GUI3 saved before cold client launch, with actual dimensions/scales recorded at loading, title, joined world and first Dex opening. No runtime scale/window correction. Not Anya's ordinary-setting confirmation, and not a repeat of Run27's GUI2/compact input matrix."
             : "GUI2 at1024x768 and compact GUI3 at960x720 with real mouse hits and wheel scrolling. Actual sizes/clamps are attached to each original capture. None is claimed to be Anya's ordinary GUI setting.");
         long laterLoaderCaptures = completedCaptures.stream().filter(label -> label.startsWith("later-loader-")).count();
@@ -664,6 +681,7 @@ public final class ProductionClientProbe {
         try {
             ensureEvidence();
             Minecraft minecraft = Minecraft.getInstance();
+            if (cacheRecovery != null) cacheRecovery.observeFrame(minecraft);
             if (stage == Stage.COLD_TITLE && minecraft.getOverlay() != null && startupOverlayCaptures < 2
                 && pendingCapture == null && System.nanoTime() - lastOverlayCapture > 1_000_000_000L) {
                 startupOverlayCaptures++;

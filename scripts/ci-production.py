@@ -92,7 +92,7 @@ def start(command, cwd, label, stdin=False):
     allowed_environment = {"PATH", "JAVA_HOME", "HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "TMP", "TEMP",
         "DISPLAY", "XAUTHORITY", "LANG", "TZ", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "XDG_CACHE_HOME",
         "LIBGL_ALWAYS_SOFTWARE", "ALSOFT_DRIVERS", "GITHUB_ACTIONS", "GITHUB_SHA", "GITHUB_RUN_ID",
-        "GITHUB_RUN_ATTEMPT", "GITHUB_REPOSITORY", "GITHUB_WORKSPACE", "RUNNER_ENVIRONMENT", "RUNNER_OS"}
+        "GITHUB_RUN_ATTEMPT", "GITHUB_REPOSITORY", "GITHUB_REF", "GITHUB_WORKSPACE", "RUNNER_ENVIRONMENT", "RUNNER_OS"}
     environment = {key: value for key, value in os.environ.items() if key in allowed_environment or key.startswith("LC_")}
     return subprocess.Popen(command, cwd=cwd, stdout=output, stderr=subprocess.STDOUT,
                             stdin=subprocess.PIPE if stdin else subprocess.DEVNULL,
@@ -250,9 +250,9 @@ def main() -> int:
     global DEADLINE
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--deadline-seconds", type=int, default=1500)
-    parser.add_argument("--profile", choices=("native-ui", "cold-gui3"), default="native-ui")
+    parser.add_argument("--profile", choices=("native-ui", "cold-gui3", "cache-recovery"), default="native-ui")
     args = parser.parse_args()
-    gui_scale = 3 if args.profile == "cold-gui3" else 2
+    gui_scale = 3 if args.profile in {"cold-gui3", "cache-recovery"} else 2
     DEADLINE = time.monotonic() + min(1500, max(30, args.deadline_seconds))
     clock = ROOT / ".ci-verification-start"
     if clock.is_file():
@@ -260,13 +260,15 @@ def main() -> int:
     report = {"schema": 1, "status": "running", "errors": [], "tested_commit": os.environ.get("GITHUB_SHA"),
               "run_id": os.environ.get("GITHUB_RUN_ID"), "product_sha256": PRODUCT_SHA,
               "launch_mode": "official installed-release packaged JARs",
-              "scope": ("One uncovered startup profile: GUI3 saved before cold client launch, then first native Ctrl+J opening and first search hit. No in-session scale/window mutation. Run27's passing UI matrix and earlier cache evidence are retained, not repeated."
+              "scope": ("One uncovered recovery case: a single simulated checksum fault in an owned disposable portrait entry, followed by real native F3+T and packaged-client regeneration with an untouched disk-hit control. No asset mutation or repeated cache/UI matrix."
+                        if args.profile == "cache-recovery" else "One uncovered startup profile: GUI3 saved before cold client launch, then first native Ctrl+J opening and first search hit. No in-session scale/window mutation. Run27's passing UI matrix and earlier cache evidence are retained, not repeated."
                         if args.profile == "cold-gui3" else "Packaged UI candidate: actual native mouse hits and scrolling at GUI2 and compact GUI3. Passing cold-start/cache/coexistence evidence is retained with original scope, not rerun as a matrix."),
               "profile": args.profile,
               "actual_user_gui_scale": "unknown", "fixture_options": {"gui_scale": gui_scale, "requested_launcher_resolution": [1000, 700],
                   "dimension_scope": "Actual provider/window dimensions are recorded by the client; requested launcher dimensions are not assumed to be honored."},
               "budgets": {"job_seconds": 2700, "evidence_reserve_seconds": 180, "runtime_cap_seconds": 1500,
-                          "cold_title_seconds": 720, "server_start_seconds": 420, "joined_probe_seconds": 300,
+                          "cold_title_seconds": 720, "server_start_seconds": 420,
+                          "joined_probe_seconds": 540 if args.profile == "cache-recovery" else 300,
                           "client_heap_mib": 10240, "server_heap_mib": 3072},
               "cold_title": "not_started", "matching_remote_join": "not_started", "native_dex_entry": "not_started"}
     client = server = capture = None
@@ -431,7 +433,7 @@ def main() -> int:
                     or acknowledgment.get("request_sha256") != request_digest
                     or acknowledgment.get("events_sent") is not True):
                 raise RuntimeError("Actual native UI input failed; no callback substitute used")
-        final = wait_until(report_final, 300, "joined_dex_visual_probe", [("client", client), ("server", server)],
+        final = wait_until(report_final, 540 if args.profile == "cache-recovery" else 300, "joined_dex_visual_probe", [("client", client), ("server", server)],
                            on_poll=dispatch_native_ui)
         report["client_probe_status"] = final.get("status")
         report["status"] = "passed" if final.get("status") == "passed" else final.get("status", "incomplete")

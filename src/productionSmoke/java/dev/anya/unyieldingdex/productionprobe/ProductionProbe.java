@@ -32,4 +32,8 @@ public final class ProductionProbe {
     public static boolean coldGui3Profile() {
         return "cold-gui3".equals(System.getProperty(PREFIX + "profile", "native-ui"));
     }
+
+    public static boolean cacheRecoveryProfile() {
+        return "cache-recovery".equals(System.getProperty(PREFIX + "profile", "native-ui"));
+    }
 }

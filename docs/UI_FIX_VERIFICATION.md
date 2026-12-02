@@ -149,3 +149,27 @@ this section does not predeclare a pass. The cumulative artifact retains the
 complete pinned Run27 archive. Its total byte bound rises to256MiB solely to
 accommodate the already179.5MB uncompressed history plus one focused profile
 attempt; the32MiB per-file bound and privacy allowlist are unchanged.
+
+## Passing saved-GUI3 cold profile: Run 28
+
+[Run 28](https://github.com/WeepingAngeIs/zUnyielding-Dex/actions/runs/46848288227)
+at `e902aa06279b0a71897a537e2288616f9c7197c1` passed with the same frozen test.2
+JAR. The probe observed 5,080 client ticks with configured GUI3 and made zero
+GUI-scale changes or window resizes. The actual joined-world/Dex window was
+1024 × 768, with 342 × 256 logical coordinates. The first-open and Bulbasaur
+originals show the header at physical Y48, clear below the FancyMenu toolbar.
+FancyMenu's own title-screen scale was recorded separately rather than corrected.
+
+The first native search hit/typing and Close passed: two native UI actions,
+94 passing client records and 15 passing headless server checks. The actual
+dedicated TCP connection and exact Drippy provider were verified. Cold-title
+time was 191.325 seconds on the shared hosted runner; the 1,406.291496 ms
+entry-signal interval includes external helper scheduling and is not an isolated
+Dex latency measurement.
+
+Artifact `15588555809` contains 37 current original PNGs and 266 retained originals,
+585 indexed payloads and no collection errors. All 516 prior archive files were
+retained byte-for-byte. ZIP size: 91,317,622 bytes; SHA-256:
+`834fbca6f2e8462cfff8bf12ab5d38991dca9e0646568c38c7808b27ef3bc79d`.
+The subsequent [single-entry recovery case](CACHE_RECOVERY_VERIFICATION.md)
+retains this complete evidence without repeating the saved-profile matrix.
