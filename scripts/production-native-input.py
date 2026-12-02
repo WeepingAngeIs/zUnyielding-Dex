@@ -11,6 +11,59 @@ from pathlib import Path
 import time
 
 
+def observed_chord(key, modifier, target, observation_id, evidence, pid, report):
+    """One target press; keep its modifier down until the real client sees the effect."""
+    expected = {
+        "initial-entry": ("Control_L", "j", "dex-screen"),
+        "cache-recovery-resource-reload": ("F3", "t", "resource-overlay"),
+        "cache-recovery-reopen-after-reload": ("Control_L", "j", "dex-screen"),
+    }
+    if (observation_id not in expected or expected[observation_id][:2] != (modifier, target)
+            or os.environ.get("GITHUB_REPOSITORY") != "WeepingAngeIs/zUnyielding-Dex"
+            or os.environ.get("GITHUB_REF") != "refs/heads/work/unyielding-dex-0.1.0"):
+        raise RuntimeError("Unreviewed fixed chord observation request")
+    path = evidence / "production-native-key-observations.json"
+    if path.is_symlink() or not path.is_file():
+        raise RuntimeError("Missing safe native client observation marker")
+    started = time.monotonic()
+    key(modifier, True)
+    key(target, True)
+    key(target, False)  # No repeat or long target-key hold; only the modifier stays down.
+    report["target_press_count"] = 1
+    target_code = 74 if target == "j" else 84
+    modifier_field = "control_down" if modifier == "Control_L" else "f3_down"
+    trace = {}
+    while time.monotonic() - started < 12:
+        if path.is_symlink() or not path.is_file() or path.stat().st_size > 32768:
+            raise RuntimeError("Native key observation exceeds its safe file bounds")
+        payload = path.read_bytes()
+        trace = json.loads(payload)
+        if (trace.get("observation_id") != observation_id or trace.get("pid") != pid
+                or trace.get("product_sha256") != "c81115a98003e2ac7b29468e9bc61d3de57500bb56d440f7fb3a50aefb509c7f"
+                or trace.get("commit") != os.environ["GITHUB_SHA"]
+                or trace.get("run_id") != os.environ["GITHUB_RUN_ID"]
+                or trace.get("expected_effect") != expected[observation_id][2]):
+            raise RuntimeError("Native observation does not match this exact candidate, run, PID and chord")
+        presses = [event for event in trace.get("events", [])
+                   if event.get("key") == target_code and event.get("action") == 1]
+        if len(presses) > 1:
+            raise RuntimeError("The client observed more than the single requested target-key press")
+        if len(presses) == 1 and presses[0].get(modifier_field) is True and trace.get("effect_observed") is True:
+            report["client_chord_observation"] = {
+                "observation_id": observation_id, "file": path.name,
+                "sha256": hashlib.sha256(payload).hexdigest(), "observed_press": presses[0],
+                "effect_observed": True, "expected_effect": trace["expected_effect"],
+                "effect_screen": trace.get("effect_screen"), "effect_overlay": trace.get("effect_overlay"),
+                "elapsed_seconds": round(time.monotonic() - started, 6),
+                "scope": "Read-only client native-event and actual-effect acknowledgment while the real modifier remained held; no input replay or product callback",
+            }
+            key(modifier, False)
+            return
+        time.sleep(.05)
+    report["last_client_chord_observation"] = trace
+    raise RuntimeError("Client did not observe the single native chord and its actual effect within12s; caller releases all held keys")
+
+
 def focus_window(x, display, window, pid, helper, report):
     """One native focus request, followed by immediate and settled observations."""
     x.XSetInputFocus.argtypes, x.XSetInputFocus.restype = [C.c_void_p, C.c_ulong, C.c_int, C.c_ulong], C.c_int
@@ -110,19 +163,23 @@ def main():
         if any(code == 0 for code in keycodes):
             raise RuntimeError("Hosted keyboard map cannot represent Ctrl+J")
         report["native_keycodes"] = keycodes
+        def key(name, down):
+            keycode = x.XKeysymToKeycode(display, x.XStringToKeysym(name.encode("ascii")))
+            if not keycode or not xtst.XTestFakeKeyEvent(display, keycode, down, 0):
+                raise RuntimeError("XTest rejected a native key event")
+            if down: pressed.append(keycode)
+            else: pressed.remove(keycode)
+            x.XSync(display, False)
+            time.sleep(0.10)
         time.sleep(0.15)
-        for keycode in keycodes:
-            if not xtst.XTestFakeKeyEvent(display, keycode, True, 0):
-                raise RuntimeError("XTest rejected a native key press")
-            pressed.append(keycode)
-            x.XSync(display, False)
-            time.sleep(0.10)
-        for keycode in reversed(keycodes):
-            if not xtst.XTestFakeKeyEvent(display, keycode, False, 0):
-                raise RuntimeError("XTest rejected a native key release")
-            pressed.remove(keycode)
-            x.XSync(display, False)
-            time.sleep(0.10)
+        if ready.get("native_observation_id") is not None:
+            expected_directory = Path(__file__).resolve().parents[1] / "build/production-evidence/runtime"
+            if args.ready.parent.resolve() != expected_directory or ready["native_observation_id"] != "initial-entry":
+                raise RuntimeError("Initial chord observation is outside the exact disposable evidence directory")
+            observed_chord(key, "Control_L", "j", ready["native_observation_id"], expected_directory, args.pid, report)
+        else:
+            for name in ("Control_L", "j"): key(name, True)
+            for name in ("j", "Control_L"): key(name, False)
         report.update(outcome="events-sent", events_sent=True)
     except Exception as error:
         report["errors"].append(type(error).__name__ + ": " + str(error)[:300])

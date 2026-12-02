@@ -204,17 +204,11 @@ def main():
                 key(character, True)
                 key(character, False)
         if operation == "reload":
-            key("F3", True)
-            key("t", True)
-            key("t", False)
-            key("F3", False)
+            native.observed_chord(key, "F3", "t", request.get("native_observation_id"), evidence, args.pid, report)
             report["fixed_keys"] = ["F3", "t"]
             report["reload_scope"] = "One actual native resource-reload shortcut after the verified simulated cache fault; no reload API call"
         if operation == "reopen":
-            key("Control_L", True)
-            key("j", True)
-            key("j", False)
-            key("Control_L", False)
+            native.observed_chord(key, "Control_L", "j", request.get("native_observation_id"), evidence, args.pid, report)
             report["fixed_keys"] = ["Control_L", "j"]
             report["reopen_scope"] = "Actual configured Ctrl+J from the joined world after reload; no screen setter or widget callback"
         if request.get("shift") is True:

@@ -162,12 +162,26 @@ PRODUCTION_ATTEMPTS = (
      "capture_classification": "historical passing test.2 saved-GUI3 first-open originals",
      "capture_scope": "All37 original Run28 captures retain their exact candidate/run/commit. First-open and native model pixels show the header at physicalY48 below FancyMenu. Startup timing includes full-pack initialization on a shared hosted runner; entry timing includes external helper scheduling. Headless server checks have no screenshot. This run did not inject a cache fault or prove changed-asset invalidation.",
      "provider_scope": "Run28 independently verified actual drippy_early_window, its exact133978-byte early JAR, both Drippy3.1.5 artifacts/FancyMenu3.9.12, exact packaged test.2 class origins and production client/server entrypoints."},
+    {"run": f"https://github.com/{REPOSITORY}/actions/runs/46935269105",
+     "commit": "e7050365c0ab18f36dcd439b0a2b456c79689e72", "artifact_id": 15634849724,
+     "zip_sha256": "5ac2e54fe467522263345e41ac56a7114013847e1951798dfecf85e9b4f790d1",
+     "metadata": {
+         "EVIDENCE.json": (1237238, "e5bdebe3d3189531862c5c8f44d3361f64ae5a5a5cb241350907d4833f43d7a7"),
+         "README.md": (34962, "69681847a8ecc4cfb6bfc883b15686f93393c071c901f1bcec0d7e15d407c35f"),
+     },
+     "current_files": 65, "current_captures": 36, "total_files": 652,
+     "inherited_directories": ["attempts/run-46810199229", "attempts/run-46811191590", "attempts/run-46812604678", "attempts/run-46816056820", "attempts/run-46818320133", "attempts/run-46820798124", "attempts/run-46833114149", "attempts/run-46833848650", "attempts/run-46835880181", "attempts/run-46848288227"],
+     "classification": "historical incomplete recovery attempt: native Dex entry timed out before fault injection",
+     "scope": "Run29 passed actual production startup/provider and dedicated TCP join, then stopped in WAIT_ENTRY after45s. The external helper recorded focus-verified Ctrl+J delivery but no Dex screen was observed; no in-client key trace existed, so the cause is not established. No cache checksum fault was injected and no recovery or reload result is claimed. The unchanged candidate and all36 original frames are retained.",
+     "capture_classification": "historical Run29 startup/join and actual world at native-entry timeout; no recovery image",
+     "capture_scope": "Original Run29 early/later loading, native prompts, settled title, onboarding and joined-world frames. production-stopped-current-screen.png shows the actual world at the WAIT_ENTRY timeout, not a Dex/reload/recovery pass. Its15 passing dedicated-server checks are headless with no screenshot.",
+     "provider_scope": "Run29 verified actual drippy_early_window and its exact original JAR, both Drippy artifacts and FancyMenu, exact packaged test.2 origins and real production TCP join. These passing prerequisites do not imply successful Dex input or cache recovery."},
 )
 JAR = {"file": "unyielding-dex-0.1.0-test.2.jar", "bytes": 134172,
        "sha256": "c81115a98003e2ac7b29468e9bc61d3de57500bb56d440f7fb3a50aefb509c7f"}
 SOURCE_COMMIT = "811bb8fa8eb2263771fe855a653786f9ec882b5f"
 MAX_FILE_BYTES = 32 * 1024 * 1024
-# Run28 already contains199.9MB of unchanged history. Keep that complete batch
+# Run29 already contains220.1MB of unchanged history. Keep that complete batch
 # plus this focused recovery attempt within a fixed256MiB budget; per-file bounds
 # and strict payload/privacy allowlists remain unchanged.
 MAX_TOTAL_BYTES = 256 * 1024 * 1024

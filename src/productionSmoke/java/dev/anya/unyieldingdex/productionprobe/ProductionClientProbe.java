@@ -36,6 +36,7 @@ import net.neoforged.bus.api.EventPriority;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.fml.loading.FMLEnvironment;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.event.InputEvent;
 import net.neoforged.neoforge.client.event.RenderFrameEvent;
 import net.neoforged.neoforge.client.event.ScreenEvent;
 import org.lwjgl.glfw.GLFW;
@@ -88,6 +89,13 @@ public final class ProductionClientProbe {
 
     private ProductionClientProbe() {}
 
+    @SubscribeEvent
+    public static void nativeKey(InputEvent.Key event) {
+        if (!ProductionProbe.side("client") || !ProductionProbe.cacheRecoveryProfile() || stage == Stage.DONE) return;
+        try { NativeKeyObservations.observe(Minecraft.getInstance(), event); }
+        catch (IOException failure) { stop(false, "Native key observation failed: " + failure.getMessage()); }
+    }
+
     @SubscribeEvent(priority = EventPriority.LOWEST, receiveCanceled = true)
     public static void wheelBefore(ScreenEvent.MouseScrolled.Pre event) {
         if (ProductionProbe.side("client") && nativeUi != null)
@@ -127,6 +135,7 @@ public final class ProductionClientProbe {
             Minecraft minecraft = Minecraft.getInstance();
             if (stage == Stage.STOPPING) { stageTicks++; finishStop(minecraft); return; }
             if (!initialized) initialize(minecraft);
+            if (ProductionProbe.cacheRecoveryProfile()) NativeKeyObservations.poll(minecraft);
             if (ProductionProbe.coldGui3Profile()) {
                 if (minecraft.options.guiScale().get() != 3)
                     throw new IllegalStateException("Saved GUI3 option changed during cold-profile flow; no corrective mutation attempted");
@@ -480,9 +489,12 @@ public final class ProductionClientProbe {
             evidence.require("fixture-native-keybind-is-ctrl-j", ClientModEvents.OPEN.getKey().getValue() == GLFW.GLFW_KEY_J
                 && ClientModEvents.OPEN.getKeyModifier().name().equals("CONTROL"), binding);
             requestedEntryNanos = System.nanoTime();
-            evidence.write("production-client-entry-ready.json", Map.of("schema", 1, "status", "ready", "passed", true,
+            Map<String, Object> ready = new LinkedHashMap<>(Map.of("schema", 1, "status", "ready", "passed", true,
                 "product_sha256", ProductionProbe.PRODUCT_SHA, "joined_actual_tcp", joined,
                 "overlay_absent", true, "screen_absent", true, "requested_input", "native-x11-ctrl+j", "binding", binding));
+            if (ProductionProbe.cacheRecoveryProfile()) ready.put("native_observation_id",
+                NativeKeyObservations.begin(evidence, minecraft, "initial-entry", false));
+            evidence.write("production-client-entry-ready.json", ready);
             entrySignalWritten = true;
             return;
         }
@@ -493,6 +505,9 @@ public final class ProductionClientProbe {
         evidence.require("actual-native-key-input-sent", ack.has("events_sent") && ack.get("events_sent").getAsBoolean()
             && ack.has("focus_verified") && ack.get("focus_verified").getAsBoolean(),
             "External XTest helper recorded focus-verified Ctrl+J events; product screen opening is separately observed here");
+        if (ProductionProbe.cacheRecoveryProfile()) evidence.require("native-entry-chord-and-effect-observed",
+            ack.has("client_chord_observation") && ack.getAsJsonObject("client_chord_observation").get("effect_observed").getAsBoolean(),
+            ack.get("client_chord_observation"));
         observedEntryNanos = System.nanoTime();
         evidence.check("product-screen-opened-via-configured-keybind", true, minecraft.screen.getClass().getName());
         evidence.report.put("entry_signal_to_observed_screen_millis", (observedEntryNanos - requestedEntryNanos) / 1_000_000.0);
@@ -681,6 +696,7 @@ public final class ProductionClientProbe {
         try {
             ensureEvidence();
             Minecraft minecraft = Minecraft.getInstance();
+            if (ProductionProbe.cacheRecoveryProfile()) NativeKeyObservations.poll(minecraft);
             if (cacheRecovery != null) cacheRecovery.observeFrame(minecraft);
             if (stage == Stage.COLD_TITLE && minecraft.getOverlay() != null && startupOverlayCaptures < 2
                 && pendingCapture == null && System.nanoTime() - lastOverlayCapture > 1_000_000_000L) {

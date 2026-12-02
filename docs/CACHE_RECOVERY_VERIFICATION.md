@@ -79,3 +79,33 @@ claim is added.
 Only the authorized isolated branch and standard free hosted Ubuntu Actions
 runner execute this check. There is no local game/build, TEST/live/PC change,
 new private input, paid runner, merge, release or publication.
+
+## Run 29: incomplete before fault injection
+
+[Run 29](https://github.com/WeepingAngeIs/zUnyielding-Dex/actions/runs/46935269105),
+verification commit `e7050365c0ab18f36dcd439b0a2b456c79689e72`, passed installed
+production startup/provider and actual dedicated TCP join. The separate server
+passed 15 headless checks. The client stopped in `WAIT_ENTRY` after 45 seconds:
+the helper recorded focus-verified Ctrl+J delivery, but no Dex screen appeared.
+There was no in-client key trace, so the cause is not established. No cache fault
+was injected and no reload/recovery result is claimed for this run.
+
+Artifact `15634849724` preserves 36 original current captures and 303 earlier
+originals, including the actual world at the input timeout. It has 652 indexed
+payloads, no collection errors, and all 587 Run 28 archive members retained
+byte-for-byte. ZIP size: 103,022,221 bytes; SHA-256:
+`5ac2e54fe467522263345e41ac56a7114013847e1951798dfecf85e9b4f790d1`.
+
+The narrow continuation adds read-only NeoForge native-key observations and
+actual screen/overlay observations for the three fixed chords in this recovery
+profile. The helper sends each target key once, releases that target promptly,
+and keeps only its modifier held until the client reports the intended effect.
+This prevents releasing the modifier before the client has observed the chord;
+it does not retrospectively establish the cause of Run 29's missing opening.
+The wait is bounded at 12 seconds and both helpers release every held key on
+failure. There is no replay, product callback, mapping click or screen mutation.
+Other previously passing profiles keep their existing input sequence.
+
+The product JAR, approved fixture and recovery assertions are unchanged. The
+continuation retains this complete failed attempt as well as the passing
+history; its own outcome is established only by its completed reports/captures.

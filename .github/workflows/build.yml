@@ -202,8 +202,8 @@ jobs:
       - name: Preserve passing production baseline and earlier attempts
         uses: actions/download-artifact@v4
         with:
-          name: unyielding-dex-production-evidence-e902aa06279b0a71897a537e2288616f9c7197c1
-          run-id: 46848288227
+          name: unyielding-dex-production-evidence-e7050365c0ab18f36dcd439b0a2b456c79689e72
+          run-id: 46935269105
           github-token: ${{ github.token }}
           path: build/previous-production-evidence
       - name: Compile only the separate production probe

@@ -374,7 +374,11 @@ final class NativeCacheRecovery {
             request.put("world_ready", worldKeys);
             request.put("window", window(minecraft)); request.put("operation", operation); request.put("target", target.get());
             request.put("text", ""); request.put("wheel", 0); request.put("shift", false);
-            if (worldKeys) request.put("fault_receipt_sha256", faultReceiptDigest);
+            if (worldKeys) {
+                request.put("fault_receipt_sha256", faultReceiptDigest);
+                request.put("native_observation_id", NativeKeyObservations.begin(evidence, minecraft,
+                    "cache-recovery-" + name, operation.equals("reload")));
+            }
             evidence.write("production-client-ui-request.json", request);
             requestDigest = ProbeEvidence.sha256(evidence.artifact("production-client-ui-request.json"));
             requestedAt = System.nanoTime();
@@ -390,7 +394,8 @@ final class NativeCacheRecovery {
             ? ack.has("pointer_at_target_verified") && ack.get("pointer_at_target_verified").getAsBoolean()
             : ack.has("fixed_keys") && ack.getAsJsonArray("fixed_keys").size() == 2
                 && ack.getAsJsonArray("fixed_keys").get(0).getAsString().equals(operation.equals("reload") ? "F3" : "Control_L")
-                && ack.getAsJsonArray("fixed_keys").get(1).getAsString().equals(operation.equals("reload") ? "t" : "j");
+                && ack.getAsJsonArray("fixed_keys").get(1).getAsString().equals(operation.equals("reload") ? "t" : "j")
+                && ack.has("client_chord_observation") && ack.getAsJsonObject("client_chord_observation").get("effect_observed").getAsBoolean();
         evidence.require("cache-recovery-native-input-" + pendingId, ack.get("events_sent").getAsBoolean()
             && ack.get("focus_verified").getAsBoolean() && targetVerified
             && ack.get("owner_pid").getAsLong() == ProcessHandle.current().pid()
