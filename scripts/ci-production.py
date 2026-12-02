@@ -251,9 +251,9 @@ def main() -> int:
     global DEADLINE
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--deadline-seconds", type=int, default=1500)
-    parser.add_argument("--profile", choices=("native-ui", "cold-gui3", "cache-recovery", "world-visibility"), default="native-ui")
+    parser.add_argument("--profile", choices=("native-ui", "cold-gui3", "cache-recovery", "world-visibility", "world-visibility-resume"), default="native-ui")
     args = parser.parse_args()
-    if args.profile == "world-visibility" and PRODUCT_FILE != "unyielding-dex-0.1.0-test.3.jar":
+    if args.profile in {"world-visibility", "world-visibility-resume"} and PRODUCT_FILE != "unyielding-dex-0.1.0-test.3.jar":
         raise SystemExit("World visibility is awaiting the hosted test.3 artifact and its frozen identity; do not run the older test.2 candidate for this check")
     gui_scale = 3 if args.profile in {"cold-gui3", "cache-recovery"} else 2
     DEADLINE = time.monotonic() + min(1500, max(30, args.deadline_seconds))
@@ -263,7 +263,8 @@ def main() -> int:
     report = {"schema": 1, "status": "running", "errors": [], "tested_commit": os.environ.get("GITHUB_SHA"),
               "run_id": os.environ.get("GITHUB_RUN_ID"), "product_sha256": PRODUCT_SHA,
               "launch_mode": "official installed-release packaged JARs",
-              "scope": ("Focused own-world visibility check for the exact UI-only candidate at normal GUI2 and in-session compact GUI3, using native controls and original game captures. Passing cache recovery and prior matrices are preserved without repeats."
+              "scope": ("Resume the unfinished Run34 normal search/model and compact native-input checks using the identical frozen test.3 JAR. Reuse Run34's four passing GUI2 actions and original roster. Startup/TCP join are prerequisites; no cache/profile matrix is repeated."
+                        if args.profile == "world-visibility-resume" else "Focused own-world visibility check for the exact UI-only candidate at normal GUI2 and in-session compact GUI3, using native controls and original game captures. Passing cache recovery and prior matrices are preserved without repeats."
                         if args.profile == "world-visibility" else "One uncovered recovery case: a single simulated checksum fault in an owned disposable portrait entry, followed by real native F3+T and packaged-client regeneration with an untouched disk-hit control. No asset mutation or repeated cache/UI matrix."
                         if args.profile == "cache-recovery" else "One uncovered startup profile: GUI3 saved before cold client launch, then first native Ctrl+J opening and first search hit. No in-session scale/window mutation. Run27's passing UI matrix and earlier cache evidence are retained, not repeated."
                         if args.profile == "cold-gui3" else "Packaged UI candidate: actual native mouse hits and scrolling at GUI2 and compact GUI3. Passing cold-start/cache/coexistence evidence is retained with original scope, not rerun as a matrix."),

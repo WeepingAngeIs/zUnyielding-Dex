@@ -202,8 +202,8 @@ jobs:
       - name: Preserve passing production baseline and earlier attempts
         uses: actions/download-artifact@v4
         with:
-          name: unyielding-dex-production-evidence-8f160cd26af0cf750e0490950a64bf7fb9a53d72
-          run-id: 46939213391
+          name: unyielding-dex-production-evidence-db3d8ee63ae0714bc9e531057e436d10f478fb1a
+          run-id: 46952518379
           github-token: ${{ github.token }}
           path: build/previous-production-evidence
       - name: Compile only the separate production probe
@@ -222,13 +222,13 @@ jobs:
         id: hosted_swap
         timeout-minutes: 3
         run: python3 scripts/prepare-hosted-swap.py
-      - name: Verify world visibility with native controls at normal and compact sizes
+      - name: Continue unfinished world visibility checks with the frozen candidate
         id: production_runtime
         timeout-minutes: 26
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
           ALSOFT_DRIVERS: 'null'
-        run: xvfb-run -a -s '-screen 0 1920x1080x24' python3 scripts/ci-production.py --deadline-seconds 1500 --profile world-visibility
+        run: xvfb-run -a -s '-screen 0 1920x1080x24' python3 scripts/ci-production.py --deadline-seconds 1500 --profile world-visibility-resume
       - name: Consolidate original production and historical evidence
         if: always()
         env:

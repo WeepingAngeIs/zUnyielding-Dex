@@ -195,7 +195,7 @@ public final class ProductionClientProbe {
     private static void initialize(Minecraft minecraft) throws Exception {
         evidence.runtimeIdentity();
         String profile = System.getProperty(ProductionProbe.PREFIX + "profile", "native-ui");
-        evidence.require("recognized-production-profile", Set.of("native-ui", "cold-gui3", "cache-recovery", "world-visibility").contains(profile), profile);
+        evidence.require("recognized-production-profile", Set.of("native-ui", "cold-gui3", "cache-recovery", "world-visibility", "world-visibility-resume").contains(profile), profile);
         if (ProductionProbe.cacheRecoveryProfile()) {
             coverage.put("cache_recovery", "pending one simulated owned checksum fault followed by actual native F3+T and packaged runtime recovery");
             coverage.put("controls", "pending actual mouse Close, native F3+T in the joined world and native Ctrl+J reopening; completed Run27 controls are retained without repeat");
@@ -538,9 +538,11 @@ public final class ProductionClientProbe {
         }
         if (!nativeUi.poll(minecraft)) return;
         if (ProductionProbe.worldVisibilityProfile()) {
-            coverage.put("world_visibility", "Original normal/compact roster and model framebuffers, compact detail scrolling and native Close to the same ticking TCP world. Local panel/layout observations support the audit; actual pixels require separate visual review.");
-            coverage.put("controls", "13 focused native actions: Search clear/typing, second-row selection and Next at each size, list wheel at each size, compact detail down/up and Close. No callback substitute or product field writes.");
-            coverage.put("scrolling", "Actual list wheel restored each first page; actual compact detail wheel moved text down and back without changing page");
+            coverage.put("world_visibility", "Original normal/compact model, compact roster/detail scrolling and native Close to the same ticking TCP world. In resume mode the GUI2 roster is reused from Run34. Local panel/layout observations support the audit; actual pixels require separate visual review.");
+            coverage.put("controls", ProductionProbe.worldVisibilityResumeProfile()
+                ? "9 native actions in this continuation: normal Search typing, compact Search clear/typing, second-row selection, Next, list wheel, detail down/up and Close. Run34's four already passing GUI2 actions are retained separately. No callback substitute or product field writes."
+                : "13 focused native actions: Search clear/typing, second-row selection and Next at each size, list wheel at each size, compact detail down/up and Close. No callback substitute or product field writes.");
+            coverage.put("scrolling", "Actual compact list wheel restored its first page and detail wheel moved text down and back without changing page. Resume mode reuses Run34's passed GUI2 list wheel.");
             coverage.put("model", "Actual normal Bulbasaur model READY at both sizes in the exact packaged candidate; no repeat cache matrix");
             coverage.put("header_occlusion", "Existing physical48-pixel FancyMenu inset retained at both actual sizes; original pixels require visual review");
             coverage.put("cache_recovery", "Not rerun: passing Run30/test.2 originals and records retained with original scope; hosted JAR comparison requires all non-UI entries unchanged in test.3");

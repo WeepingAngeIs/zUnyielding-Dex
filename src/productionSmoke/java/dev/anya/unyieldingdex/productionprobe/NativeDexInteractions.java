@@ -31,6 +31,7 @@ final class NativeDexInteractions {
     private final List<Map<String, Object>> wheelEvents = new ArrayList<>();
     private final boolean coldProfile = ProductionProbe.coldGui3Profile();
     private final boolean worldProfile = ProductionProbe.worldVisibilityProfile();
+    private final boolean resumeWorldProfile = ProductionProbe.worldVisibilityResumeProfile();
     private Object visibilityLevel, visibilityConnection;
     private long visibilityWorldTick;
     private int scaleIndex, step, requestSequence, pendingId, resizeTicks;
@@ -56,9 +57,15 @@ final class NativeDexInteractions {
             report.put("probe_window_resizes", 0);
         }
         if (worldProfile) {
-            report.put("profile", "world-visibility");
+            report.put("profile", resumeWorldProfile ? "world-visibility-resume" : "world-visibility");
             report.put("scope", "Focused exact packaged UI candidate: native search/row/Next/list-wheel hits at GUI2 and compact GUI3, compact detail scrolling and native Close. Original framebuffers show the actual joined world around and through Dex. No cache fault, reload, restart or previous full input matrix is repeated.");
             report.put("fixture_size_change", "One synthetic in-session GUI3/960x720 fixture resize; all Dex input comes from real XTest events. These settings are not claimed to be Anya's preferences.");
+            if (resumeWorldProfile) {
+                step = 4;
+                report.put("scope", "Continue only the unfinished Run34 checks with the identical frozen test.3 JAR: normal native search/model, compact native controls/model/detail scrolling and Close. Run34's four passing GUI2 actions and original roster are retained, not repeated. Fresh startup and TCP join are prerequisites, not a repeated profile/cache matrix.");
+                report.put("reused_run", "https://github.com/WeepingAngeIs/zUnyielding-Dex/actions/runs/46952518379");
+                report.put("reused_native_actions", List.of("gui2-search-clear", "gui2-select-second-row", "gui2-next-page", "gui2-list-wheel-up"));
+            }
         }
         evidence.report.put("native_ui_interactions", report);
     }
@@ -233,7 +240,7 @@ final class NativeDexInteractions {
             evidence.require("world-continued-ticking-behind-dex", minecraft.level.getGameTime() > visibilityWorldTick,
                 Map.of("first_tick", visibilityWorldTick, "final_tick", minecraft.level.getGameTime()));
             if (!capture.take("world-visibility-returned-world", "Actual native Close after the compact scenario; the same joined world is visible with Dex closed")) return false;
-            evidence.require("focused-world-visibility-native-input-count", actions.size() == 13, actions.size());
+            evidence.require("focused-world-visibility-native-input-count", actions.size() == (resumeWorldProfile ? 9 : 13), actions.size());
             report.put("status", "passed"); report.put("completed_native_inputs", actions.size());
             report.put("pixel_review", "Original normal/compact model, roster, detail-scroll and closed-world PNGs require visual inspection; geometry and input state alone do not establish visible world pixels.");
             return true;
@@ -417,15 +424,25 @@ final class NativeDexInteractions {
             evidence.checkpoint("native-ui-" + request.get("name"));
             return false;
         }
-        if (System.nanoTime() - requestStarted > 20_000_000_000L) throw new IllegalStateException("Native UI request timed out: " + name);
+        // A delayed client tick must inspect an already completed acknowledgment
+        // before declaring the external helper absent. Keep the missing-ack
+        // deadline, one-send policy and independent resulting-state assertions.
         var ack = evidence.readSignal("production-client-ui-input.json");
-        if (ack == null || !ack.has("request_id") || ack.get("request_id").getAsInt() != pendingId) return false;
+        if (ack == null || !ack.has("request_id") || ack.get("request_id").getAsInt() != pendingId) {
+            if (System.nanoTime() - requestStarted > 20_000_000_000L)
+                throw new IllegalStateException("Native UI request timed out without matching acknowledgment: " + name);
+            return false;
+        }
         evidence.require("native-input-ack-" + pendingId, ack.has("events_sent") && ack.get("events_sent").getAsBoolean()
             && ack.get("focus_verified").getAsBoolean() && ack.get("owner_pid").getAsLong() == ProcessHandle.current().pid()
             && ack.has("pointer_at_target_verified") && ack.get("pointer_at_target_verified").getAsBoolean()
+            && ack.get("product_sha256").getAsString().equals(ProductionProbe.PRODUCT_SHA)
+            && ack.get("run_id").getAsString().equals(System.getenv("GITHUB_RUN_ID"))
+            && ack.get("commit").getAsString().equals(System.getenv("GITHUB_SHA"))
             && ack.get("request_sha256").getAsString().equals(pendingDigest), ack);
         actions.add(Map.of("request_id", pendingId, "phase", phase(),
-            "step", step, "acknowledgment", ack));
+            "step", step, "acknowledgment", ack,
+            "request_to_ack_observation_millis", (System.nanoTime() - requestStarted) / 1_000_000L));
         acknowledged = true;
         acknowledgedAt = System.nanoTime(); acknowledgedTicks = 0;
         return false;

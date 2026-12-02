@@ -34,7 +34,12 @@ public final class ProductionProbe {
     }
 
     public static boolean worldVisibilityProfile() {
-        return "world-visibility".equals(System.getProperty(PREFIX + "profile", "native-ui"));
+        return "world-visibility".equals(System.getProperty(PREFIX + "profile", "native-ui"))
+            || worldVisibilityResumeProfile();
+    }
+
+    public static boolean worldVisibilityResumeProfile() {
+        return "world-visibility-resume".equals(System.getProperty(PREFIX + "profile", "native-ui"));
     }
 
     public static boolean nativeKeyObservationProfile() {

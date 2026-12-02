@@ -94,3 +94,33 @@ Run31/test.3 artifact, including the descriptor's required version. The focused
 profile refuses an older test.2 product. All prior recovery originals remain
 attributed to Run30/test.2; only this new rendered run can establish test.3's
 world-visibility outcome.
+
+## Run34 partial result and narrow continuation
+
+[Run34](https://github.com/WeepingAngeIs/zUnyielding-Dex/actions/runs/46952518379)
+at `db3d8ee63ae0714bc9e531057e436d10f478fb1a` used the frozen Run31/test.3 JAR.
+Production startup, the actual Drippy provider, real dedicated TCP join and
+native Ctrl+J passed. Four GUI2 inputs had independently asserted outcomes:
+Search clear, second-row selection, Next and list-wheel return. The original
+GUI2 roster shows the joined world clearly around and through the panels and
+the header below FancyMenu. The separate dedicated server passed 15 checks.
+
+The client then stopped on `Native UI request timed out: search-bulbasaur`.
+The helper recorded successful focused delivery of request 5 in 2.525 seconds;
+its request digest matches the pending request. The original stop frame shows
+the typed search, one matching Bulbasaur row and its rendered model. However,
+the probe checked its deadline before reading the completed acknowledgment.
+The normal model gate, compact checks and Close were not reached, so Run34 is
+an incomplete attempt, not a complete visual pass. Its 37 originals, reports
+and all 728 retained Run30 archive members were independently hash-checked.
+
+The `world-visibility-resume` profile starts at the unfinished normal search
+step, then performs the compact checks and Close: nine native actions total.
+It reuses the four passing Run34 GUI2 actions without sending them again.
+The probe now examines a matching completed acknowledgment before applying the
+unchanged missing-acknowledgment deadline, records observation latency, and
+also verifies its run, commit and product identity. One-send, focus, pointer,
+settling and independent resulting-state checks remain. No product bytes change.
+The full Run34 archive is pinned and retained inside the next evidence batch.
+Fresh startup and TCP join are necessary prerequisites in a new disposable
+runner; no passing cache or profile matrix is repeated.

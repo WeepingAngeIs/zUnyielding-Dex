@@ -212,6 +212,20 @@ PRODUCTION_ATTEMPTS = (
                       'world-visibility UI-only change. Headless server checks have no screenshot.',
      'provider_scope': 'Run30 independently verified actual drippy_early_window and exact early JAR, both Drippy '
                        'artifacts/FancyMenu, exact packaged test.2 origins, production entrypoints and actual TCP join.'},
+    {"run": f"https://github.com/{REPOSITORY}/actions/runs/46952518379",
+     "commit": "db3d8ee63ae0714bc9e531057e436d10f478fb1a", "artifact_id": 15645911594,
+     "zip_sha256": "fc9950d8967f147aa2ef59142fa16159286d439b775a2f1f08b7d3131fb9c674",
+     "metadata": {
+         "EVIDENCE.json": (1529513, "e92389c5effdc557921bbb1ca2e6fefd9b24496d0daff918584e037c23416dbf"),
+         "README.md": (39114, "3c45a71b4baccd14c8c6b0b7e142abf9097590ce72a2fa2deb37f16ae9f019b1"),
+     },
+     "current_files": 70, "current_captures": 37, "total_files": 798,
+     "inherited_directories": ["attempts/run-46810199229", "attempts/run-46811191590", "attempts/run-46812604678", "attempts/run-46816056820", "attempts/run-46818320133", "attempts/run-46820798124", "attempts/run-46833114149", "attempts/run-46833848650", "attempts/run-46835880181", "attempts/run-46848288227", "attempts/run-46935269105", "attempts/run-46939213391"],
+     "classification": "historical incomplete test.3 world-visibility attempt; four GUI2 native controls passed before probe acknowledgment timeout",
+     "scope": "Run34 used the exact Run31/test.3 JAR. Production startup/provider, TCP join, native Ctrl+J, GUI2 layout and native Search clear, second-row selection, Next and list-wheel return passed. The probe stopped before accepting search-bulbasaur acknowledgment: its deadline was checked before reading a completed matching acknowledgment. The helper recorded delivery and the original stop frame shows typed Bulbasaur and a model, but the model gate, compact phase and Close were not reached. No cache matrix repeated.",
+     "capture_classification": "historical test.3 GUI2 roster and stop originals with actual world visibility; compact scope incomplete",
+     "capture_scope": "All37 original Run34 frames retain their exact candidate/run/commit. The GUI2 roster visibly preserves the world around and through local panels with the header below FancyMenu. The stop image visibly contains Bulbasaur search/model but remains a timeout capture, not an automated model/compact pass. Four GUI2 native controls have separate passing state assertions. The15 passing dedicated-server checks are headless with no screenshot.",
+     "provider_scope": "Run34 independently verified actual drippy_early_window and exact early JAR, both Drippy artifacts/FancyMenu, frozen test.3 class origins, production entrypoints and actual dedicated TCP join."},
 )
 JAR = {"file": "unyielding-dex-0.1.0-test.3.jar", "bytes": 134401,
        "sha256": "00da2c3e83ea5e8c1fc58afb062a2b8310a52a9748eb5f254c965096ab75b9c6"}
