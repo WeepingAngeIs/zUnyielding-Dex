@@ -22,7 +22,7 @@ OUT = ROOT / "build/production"
 EVIDENCE = ROOT / "build/production-evidence/runtime"
 CLIENT = ROOT / "run-production-client"
 SERVER = ROOT / "run-production-server"
-PRODUCT_SHA = "5c0e8a64c011447171cb7758726040e1a27b4472eb61559fd511518e492f3e2f"
+PRODUCT_SHA = "c81115a98003e2ac7b29468e9bc61d3de57500bb56d440f7fb3a50aefb509c7f"
 SAMPLES = []
 STARTED = time.monotonic()
 DEADLINE = 0.0
@@ -132,7 +132,7 @@ def properties(side):
     game = CLIENT if side == "client" else SERVER
     return ["-Dunyieldingdex.productionProbe=true", "-Dunyieldingdex.productionProbe.side=" + side,
             "-Dunyieldingdex.productionProbe.evidence=" + str(EVIDENCE),
-            "-Dunyieldingdex.productionProbe.productJar=" + str(game / "mods/unyielding-dex-0.1.0-test.1.jar"),
+            "-Dunyieldingdex.productionProbe.productJar=" + str(game / "mods/unyielding-dex-0.1.0-test.2.jar"),
             "-Dunyieldingdex.productionProbe.provenance=" + str(ROOT / "build/production-provenance.json")]
 
 
@@ -257,7 +257,7 @@ def main() -> int:
     report = {"schema": 1, "status": "running", "errors": [], "tested_commit": os.environ.get("GITHUB_SHA"),
               "run_id": os.environ.get("GITHUB_RUN_ID"), "product_sha256": PRODUCT_SHA,
               "launch_mode": "official installed-release packaged JARs",
-              "scope": "New cold production entry gap only; previous cache/coexistence tests are reused, not repeated",
+              "scope": "Packaged UI candidate: actual native mouse hits and scrolling at GUI2 and compact GUI3. Passing cold-start/cache/coexistence evidence is retained with original scope, not rerun as a matrix.",
               "actual_user_gui_scale": "unknown", "fixture_options": {"gui_scale": 2, "window": [1000, 700]},
               "budgets": {"job_seconds": 2700, "evidence_reserve_seconds": 180, "runtime_cap_seconds": 1500,
                           "cold_title_seconds": 720, "server_start_seconds": 420, "joined_probe_seconds": 300,
@@ -285,7 +285,7 @@ def main() -> int:
         if (CLIENT / "cache/unyieldingdex").exists() or (SERVER / "world").exists():
             raise RuntimeError("Cold fixture must not reuse a Dex cache or world")
         for game in (CLIENT, SERVER):
-            product = game / "mods/unyielding-dex-0.1.0-test.1.jar"
+            product = game / "mods/unyielding-dex-0.1.0-test.2.jar"
             if hashlib.sha256(product.read_bytes()).hexdigest() != PRODUCT_SHA:
                 raise RuntimeError("Exact tested packaged product changed before launch")
         provenance = load(ROOT / "build/production-provenance.json")
@@ -389,7 +389,40 @@ def main() -> int:
         report["native_dex_entry"] = "input_sent" if input_result.returncode == 0 else "input_failed"
         if input_result.returncode:
             raise RuntimeError("Native XTest key input failed; no Dex entry was fabricated")
-        final = wait_until(report_final, 300, "joined_dex_visual_probe", [("client", client), ("server", server)])
+        last_ui_request = 0
+        native_actions = report.setdefault("native_ui_actions", [])
+        def dispatch_native_ui():
+            nonlocal last_ui_request
+            request_path = EVIDENCE / "production-client-ui-request.json"
+            request = load(request_path)
+            if not request or request.get("request_id", 0) == last_ui_request:
+                return
+            number = request.get("request_id")
+            if (number != last_ui_request + 1 or not 1 <= number <= 80
+                    or request.get("pid") != client.pid or request.get("product_sha256") != PRODUCT_SHA
+                    or request.get("commit") != os.environ.get("GITHUB_SHA")
+                    or str(request.get("run_id")) != os.environ.get("GITHUB_RUN_ID")):
+                raise RuntimeError("Unreviewed or out-of-order native UI request")
+            last_ui_request = number  # Never replay a partially sent action.
+            request_digest = hashlib.sha256(request_path.read_bytes()).hexdigest()
+            result = subprocess.run([sys.executable, str(ROOT / "scripts/production-ui-input.py"),
+                "--pid", str(client.pid), "--request", str(request_path),
+                "--ack", str(EVIDENCE / "production-client-ui-input.json")], cwd=ROOT,
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                timeout=min(20, max(1, DEADLINE - time.monotonic())), check=False)
+            with (OUT / "native-ui-input-helper.log").open("a") as output:
+                output.write(result.stdout)
+            acknowledgment = load(EVIDENCE / "production-client-ui-input.json") or {}
+            native_actions.append({"request_id": number, "name": request.get("name"),
+                "request_sha256": request_digest, "helper_exit_code": result.returncode,
+                "acknowledgment": acknowledgment})
+            atomic_json(OUT / "runtime.json", report)
+            if (result.returncode or acknowledgment.get("request_id") != number
+                    or acknowledgment.get("request_sha256") != request_digest
+                    or acknowledgment.get("events_sent") is not True):
+                raise RuntimeError("Actual native UI input failed; no callback substitute used")
+        final = wait_until(report_final, 300, "joined_dex_visual_probe", [("client", client), ("server", server)],
+                           on_poll=dispatch_native_ui)
         report["client_probe_status"] = final.get("status")
         report["status"] = "passed" if final.get("status") == "passed" else final.get("status", "incomplete")
         report["native_dex_entry"] = "probe_observed" if final.get("status") == "passed" else "see_scoped_probe_result"

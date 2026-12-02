@@ -5,10 +5,7 @@ import dev.anya.unyieldingdex.client.ClientData;
 import dev.anya.unyieldingdex.client.ClientModEvents;
 import dev.anya.unyieldingdex.client.ClientRuntime;
 import dev.anya.unyieldingdex.client.DexScreen;
-import dev.anya.unyieldingdex.client.portrait.PortraitRequest;
 import dev.anya.unyieldingdex.client.portrait.PortraitService;
-import dev.anya.unyieldingdex.data.CobblemonData;
-import dev.anya.unyieldingdex.data.DexData;
 import dev.anya.unyieldingdex.data.client.ClientProgress;
 import java.io.IOException;
 import java.nio.file.AtomicMoveNotSupportedException;
@@ -23,10 +20,8 @@ import java.util.Map;
 import java.util.Set;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
-import net.minecraft.client.gui.components.AbstractButton;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.ConnectScreen;
 import net.minecraft.client.gui.screens.DisconnectedScreen;
 import net.minecraft.client.gui.screens.PauseScreen;
@@ -48,8 +43,7 @@ import org.lwjgl.glfw.GLFW;
 public final class ProductionClientProbe {
     private enum Stage {
         COLD_TITLE, WAIT_SERVER, CONNECTING, ONBOARDING, RETURN_TO_WORLD, WAIT_ENTRY, DEX_OPEN,
-        NEXT_PAGE, PREVIOUS_PAGE, TYPE_FILTER, SEARCH, MODEL, PAUSE, RESUME,
-        DETAILS, AUTO_SCALE, SMALL_SCALE, CLOSE, FINISH, STOPPING, DONE
+        NATIVE_UI, FINISH, STOPPING, DONE
     }
     private static Stage stage = Stage.COLD_TITLE;
     private static long stageStarted = System.nanoTime();
@@ -74,10 +68,7 @@ public final class ProductionClientProbe {
     private static NativeLoadingWarning loadingWarning;
     private static NativeStartupPrompts startupPrompts;
     private static final NativeOriginOnboarding ORIGINS = new NativeOriginOnboarding();
-    private static DexData.SpeciesEntry selectedSpecies;
-    private static PortraitRequest selectedPortrait;
-    private static List<String> firstRows;
-    private static String nextFirstRow;
+    private static NativeDexInteractions nativeUi;
     private static long requestedEntryNanos;
     private static long observedEntryNanos;
     private static boolean actionDone;
@@ -101,7 +92,7 @@ public final class ProductionClientProbe {
         coverage.put("cold_title", "pending");
         coverage.put("joined_server", "pending actual loopback dedicated server");
         coverage.put("dex_entry", "pending actual external Ctrl+J native key events");
-        coverage.put("controls", "pending visible widget callbacks; external mouse hit testing is not asserted");
+        coverage.put("controls", "pending actual native XTest mouse hits and wheel events");
         coverage.put("model", "pending one native visible portrait; no cache matrix repeat");
         coverage.put("anya_ordinary_gui_scale", "missing: no authorized options or user-confirmed value available");
         coverage.put("full_pack_parity", "incomplete exact-input fixture; exclusions and unavailable pins remain in prepared provenance");
@@ -131,7 +122,7 @@ public final class ProductionClientProbe {
             long limit = switch (stage) {
                 case COLD_TITLE, WAIT_SERVER -> 12 * 60_000L;
                 case CONNECTING, ONBOARDING -> 4 * 60_000L;
-                case MODEL -> 90_000L;
+                case NATIVE_UI -> 5 * 60_000L;
                 case WAIT_ENTRY -> 45_000L;
                 default -> 30_000L;
             };
@@ -156,17 +147,7 @@ public final class ProductionClientProbe {
                 case RETURN_TO_WORLD -> returnToWorld(minecraft);
                 case WAIT_ENTRY -> entry(minecraft);
                 case DEX_OPEN -> dexOpened(minecraft);
-                case NEXT_PAGE -> nextPage(minecraft);
-                case PREVIOUS_PAGE -> previousPage(minecraft);
-                case TYPE_FILTER -> typeFilter(minecraft);
-                case SEARCH -> search(minecraft);
-                case MODEL -> model(minecraft);
-                case PAUSE -> pause(minecraft);
-                case RESUME -> resume(minecraft);
-                case DETAILS -> details(minecraft);
-                case AUTO_SCALE -> scale(minecraft, 1280, 720, 0, "dex-auto-1280x720", Stage.SMALL_SCALE);
-                case SMALL_SCALE -> scale(minecraft, 960, 720, 3, "dex-scale3-960x720", Stage.CLOSE);
-                case CLOSE -> close(minecraft);
+                case NATIVE_UI -> nativeUi(minecraft);
                 case FINISH -> finish(minecraft);
                 default -> { }
             }
@@ -472,132 +453,19 @@ public final class ProductionClientProbe {
     }
 
     private static void dexOpened(Minecraft minecraft) throws IOException {
-        DexScreen screen = dex(minecraft);
+        dex(minecraft);
         if (stageTicks < 12) return;
-        layout("dex-initial", minecraft);
         evidence.report.put("dex_initial_window", window(minecraft));
-        if (!capture("dex-initial-scale2", "Dex after actual Ctrl+J entry with FancyMenu retained; initial CI fixture scale recorded in metadata, not Anya-confirmed")) return;
-        firstRows = rows(screen).stream().map(row -> row.getMessage().getString()).toList();
-        evidence.require("bounded-visible-row-widgets", !firstRows.isEmpty() && firstRows.size() <= 12, firstRows.size());
-        press(screen, "Next ›");
-        enter(Stage.NEXT_PAGE);
+        nativeUi = new NativeDexInteractions(evidence, ProductionClientProbe::capture);
+        enter(Stage.NATIVE_UI);
     }
 
-    private static void nextPage(Minecraft minecraft) throws IOException {
-        DexScreen screen = dex(minecraft);
-        var current = rows(screen);
-        evidence.require("next-page-changes-visible-rows", !current.isEmpty()
-            && !current.getFirst().getMessage().getString().equals(firstRows.getFirst()),
-            current.stream().map(row -> row.getMessage().getString()).toList());
-        nextFirstRow = current.getFirst().getMessage().getString();
-        if (!capture("dex-next-page", "Actual Next page callback changed the bounded visible native Dex rows")) return;
-        press(screen, "‹ Prev");
-        enter(Stage.PREVIOUS_PAGE);
-    }
-
-    private static void previousPage(Minecraft minecraft) throws IOException {
-        DexScreen screen = dex(minecraft);
-        evidence.require("previous-page-restores-rows", rows(screen).stream().map(row -> row.getMessage().getString()).toList().equals(firstRows),
-            "Native Prev callback restored the first visible page after " + nextFirstRow);
-        cycleType(screen, "grass");
-        enter(Stage.TYPE_FILTER);
-    }
-
-    private static void typeFilter(Minecraft minecraft) throws IOException {
-        DexScreen screen = dex(minecraft);
-        evidence.require("native-type-filter-applied", button(screen, "Type: grass", true) != null && !rows(screen).isEmpty(),
-            rows(screen).stream().map(row -> row.getMessage().getString()).toList());
-        if (!capture("dex-type-grass", "Native type button callback selected grass; actual filtered Dex rows and FancyMenu overlay")) return;
-        cycleType(screen, "all");
-        EditBox search = searchBox(screen);
-        search.setValue("cobblemon:bulbasaur");
-        enter(Stage.SEARCH);
-    }
-
-    private static void search(Minecraft minecraft) throws IOException {
-        DexScreen screen = dex(minecraft);
-        var visible = rows(screen);
-        evidence.require("species-search-actionable", searchBox(screen).getValue().equals("cobblemon:bulbasaur")
-            && visible.size() == 1 && visible.getFirst().getMessage().getString().toLowerCase(java.util.Locale.ROOT).contains("bulbasaur"),
-            visible.stream().map(row -> row.getMessage().getString()).toList());
-        visible.getFirst().onPress();
-        selectedSpecies = CobblemonData.catalog().stream().filter(entry -> entry.id().equals("cobblemon:bulbasaur")).findFirst().orElseThrow();
-        var form = selectedSpecies.forms().getFirst();
-        selectedPortrait = new PortraitRequest(selectedSpecies.id(), form.name(), form.aspects(), false);
-        evidence.report.put("selected_native_species", Map.of("id", selectedSpecies.id(), "form", form.name(), "aspects", form.aspects(),
-            "shiny", false, "native_progress", ClientProgress.read(selectedSpecies.id()).name()));
-        enter(Stage.MODEL);
-    }
-
-    private static void model(Minecraft minecraft) throws IOException {
-        dex(minecraft);
-        var service = ClientRuntime.portraits();
-        var status = service.status(selectedPortrait);
-        var body = ClientData.report(selectedSpecies.id());
-        if (status == PortraitService.Status.MISSING) {
-            evidence.report.put("selected_portrait_status", status.name());
-            stop(false, "Selected native Bulbasaur artwork is missing in this actual installed fixture");
-            return;
-        }
-        if (status != PortraitService.Status.READY || !Set.of("OK", "HIDDEN").contains(body.status())) return;
-        if (stageTicks < 12) return;
-        evidence.report.put("selected_portrait_status", status.name());
-        evidence.report.put("visible_portrait_metrics", service.metrics());
-        evidence.report.put("selected_spawn_reply", Map.of("status", body.status(), "note", body.note(),
-            "source", body.report() == null ? "not disclosed" : body.report().source().name()));
-        evidence.require("native-rendered-model-and-ready-portrait", service.metrics().rendered() > 0,
-            "Selected portrait is READY and the real native model capture counter is positive. The public API does not expose per-request source counters.");
-        evidence.require("actual-optional-spawn-reply", Set.of("OK", "HIDDEN").contains(body.status()),
-            "Reply comes through unchanged native payload handlers; HIDDEN is a legitimate server visibility policy result");
-        if (!capture("dex-bulbasaur-model", "Actual searched native Bulbasaur portrait READY after the packaged renderer ran; real optional server response and unchanged FancyMenu overlay")) return;
-        coverage.put("model", "actual selected native portrait READY and native model capture counter positive; no full-roster or warm/reload cache scenario");
-        press(dex(minecraft), "Pause art");
-        enter(Stage.PAUSE);
-    }
-
-    private static void pause(Minecraft minecraft) throws IOException {
-        evidence.require("pause-art-control-actionable", ClientRuntime.portraits().isPaused()
-            && button(dex(minecraft), "Resume art", true) != null, "Native visible Pause art callback changed state and label");
-        press(dex(minecraft), "Resume art");
-        enter(Stage.RESUME);
-    }
-
-    private static void resume(Minecraft minecraft) throws IOException {
-        evidence.require("resume-art-control-actionable", !ClientRuntime.portraits().isPaused()
-            && button(dex(minecraft), "Pause art", true) != null, "Native visible Resume art callback changed state and label");
-        press(dex(minecraft), "Read details");
-        evidence.report.put("read_details_scope", "Visible native Read details callback invoked without exception; audible speech and assistive-technology quality are not asserted on this hosted display");
-        enter(Stage.DETAILS);
-    }
-
-    private static void details(Minecraft minecraft) throws IOException {
-        dex(minecraft);
-        evidence.check("read-details-callback-returned", true, evidence.report.get("read_details_scope"));
-        coverage.put("controls", "Visible native Search, Type, Next, Prev, Pause, Resume, and Read details callbacks exercised; bounds recorded; external mouse-hit and audio output not asserted");
-        enter(Stage.AUTO_SCALE);
-    }
-
-    private static void scale(Minecraft minecraft, int width, int height, int guiScale, String label, Stage next) throws IOException {
-        dex(minecraft);
-        if (!actionDone) {
-            minecraft.options.guiScale().set(guiScale);
-            GLFW.glfwSetWindowSize(minecraft.getWindow().getWindow(), width, height);
-            minecraft.resizeDisplay();
-            actionDone = true;
-            return;
-        }
-        if (stageTicks < 20 || minecraft.getOverlay() != null) return;
-        layout(label, minecraft);
-        if (!capture(label, "Actual Dex at requested CI fixture window " + width + "x" + height + " / GUI scale "
-            + (guiScale == 0 ? "Auto" : guiScale) + "; observed dimensions and native scale clamp recorded; Anya's ordinary setting remains unknown")) return;
-        enter(next);
-    }
-
-    private static void close(Minecraft minecraft) throws IOException {
-        if (!actionDone) { press(dex(minecraft), "Close"); actionDone = true; return; }
-        evidence.require("close-control-actionable", minecraft.screen == null,
-            "Native Close callback returned to the same actual joined server world");
-        coverage.put("controls", coverage.get("controls") + "; native Close returned to joined world");
+    private static void nativeUi(Minecraft minecraft) throws Exception {
+        if (!nativeUi.poll(minecraft)) return;
+        coverage.put("controls", "Actual XTest mouse hits and literal typing at GUI2 and compact GUI3 independently changed row selection, page, type, search and pause/resume state; actual Close returned to the joined world");
+        coverage.put("scrolling", "Actual mouse wheel paged the species list down and up at both scales, and scrolled the overflowing compact detail viewport down and back without changing the species page");
+        coverage.put("model", "Actual normal Bulbasaur portrait READY in both original model captures; no warm/reload/full-roster cache matrix repeated");
+        coverage.put("header_occlusion", "Observed candidate header at or below physical y48, with reflowed controls and at least three full detail lines; originals require visual review against the retained FancyMenu toolbar");
         enter(Stage.FINISH);
     }
 
@@ -607,7 +475,7 @@ public final class ProductionClientProbe {
         evidence.report.put("matching_server_connection", server);
         evidence.require("server-independently-observed-client-join", server.has("passed") && server.get("passed").getAsBoolean(),
             "Separate dedicated process reports native TCP login and negotiated Dex reply channel");
-        evidence.report.put("gui_scope", "Initial production fixture plus explicitly requested Auto 1280x720 and scale3 960x720. Actual sizes/clamps are attached to each original capture. None is claimed to be Anya's ordinary GUI setting.");
+        evidence.report.put("gui_scope", "GUI2 at1024x768 and compact GUI3 at960x720 with real mouse hits and wheel scrolling. Actual sizes/clamps are attached to each original capture. None is claimed to be Anya's ordinary GUI setting.");
         long laterLoaderCaptures = completedCaptures.stream().filter(label -> label.startsWith("later-loader-")).count();
         evidence.report.put("completed_later_loader_capture_count", laterLoaderCaptures);
         evidence.report.put("functional_checks_passed", !evidence.checks.isEmpty()
@@ -710,36 +578,6 @@ public final class ProductionClientProbe {
             "visible", widget.visible, "active", widget.active);
     }
 
-    private static void layout(String label, Minecraft minecraft) {
-        DexScreen screen = dex(minecraft);
-        int width = minecraft.font.width(screen.getTitle());
-        int height = minecraft.font.lineHeight;
-        double scale = minecraft.getWindow().getGuiScale();
-        var data = new LinkedHashMap<String, Object>();
-        data.put("window", window(minecraft));
-        data.put("header", Map.of("text", screen.getTitle().getString(), "logical_x", 12, "logical_y", 12,
-            "logical_width", width, "logical_height", height, "physical_x", 12 * scale, "physical_y", 12 * scale,
-            "physical_width", width * scale, "physical_height", height * scale));
-        data.put("widgets", widgets(screen));
-        data.put("occlusion_assessment", "Requires original-image inspection; native widget bounds do not prove a FancyMenu toolbar is transparent or absent");
-        evidence.report.put("layout_" + label, data);
-        boolean bounds = true;
-        for (var child : screen.children()) {
-            if (child instanceof AbstractWidget widget && widget.visible
-                && widget.getClass().getName().startsWith("dev.anya.unyieldingdex.")) bounds &= inBounds(widget, screen);
-        }
-        for (String required : List.of("Close", "Read details", "Pause art")) {
-            Button value = button(screen, required, true);
-            bounds &= value != null && inBounds(value, screen);
-        }
-        EditBox search = searchBox(screen);
-        bounds &= inBounds(search, screen) && search.visible && search.active;
-        evidence.check("visible-control-bounds-" + label, bounds,
-            "Real widget rectangles and enabled flags; independent mouse-hit/overlay occlusion is not inferred");
-        evidence.check("header-native-canvas-bounds-" + label, 12 + width <= screen.width && 12 + height <= screen.height,
-            "Text extent lies in the native canvas; original pixels must establish FancyMenu occlusion");
-    }
-
     private static boolean inBounds(AbstractWidget widget, Screen screen) {
         return widget.getWidth() > 0 && widget.getHeight() > 0 && widget.getX() >= 0 && widget.getY() >= 0
             && widget.getX() + widget.getWidth() <= screen.width && widget.getY() + widget.getHeight() <= screen.height;
@@ -754,37 +592,6 @@ public final class ProductionClientProbe {
             found = candidate;
         }
         return found;
-    }
-
-    private static void press(Screen screen, String label) {
-        Button control = button(screen, label, true);
-        if (control == null) throw new IllegalStateException("Required visible active native control missing: " + label);
-        control.onPress();
-    }
-
-    private static EditBox searchBox(Screen screen) {
-        for (var child : screen.children()) if (child instanceof EditBox edit && edit.visible && edit.active
-            && edit.getMessage().getString().equals("Search species name, registry ID, or Pokédex number")) return edit;
-        throw new IllegalStateException("Native species search widget is unavailable");
-    }
-
-    private static List<AbstractButton> rows(Screen screen) {
-        List<AbstractButton> rows = new ArrayList<>();
-        for (var child : screen.children()) if (child instanceof AbstractButton row && row.visible
-            && child.getClass().getName().equals("dev.anya.unyieldingdex.client.DexScreen$Row")) rows.add(row);
-        return rows;
-    }
-
-    private static void cycleType(Screen screen, String wanted) {
-        for (int count = 0; count < 64; count++) {
-            Button current = null;
-            for (var child : screen.children()) if (child instanceof Button value && value.visible && value.active
-                && value.getMessage().getString().startsWith("Type: ")) current = value;
-            if (current == null) throw new IllegalStateException("Native type control is absent");
-            if (current.getMessage().getString().equals("Type: " + wanted)) return;
-            current.onPress();
-        }
-        throw new IllegalStateException("Native loaded type is unavailable: " + wanted);
     }
 
     private static boolean capture(String label, String scenario) {

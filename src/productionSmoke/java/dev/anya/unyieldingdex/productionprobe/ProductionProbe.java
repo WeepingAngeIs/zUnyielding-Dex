@@ -8,8 +8,8 @@ import net.neoforged.neoforge.common.NeoForge;
 @Mod(ProductionProbe.ID)
 public final class ProductionProbe {
     public static final String ID = "unyieldingdex_production_probe";
-    public static final String PRODUCT_SHA = "5c0e8a64c011447171cb7758726040e1a27b4472eb61559fd511518e492f3e2f";
-    public static final long PRODUCT_BYTES = 133738;
+    public static final String PRODUCT_SHA = "c81115a98003e2ac7b29468e9bc61d3de57500bb56d440f7fb3a50aefb509c7f";
+    public static final long PRODUCT_BYTES = 134172;
     public static final String PREFIX = "unyieldingdex.productionProbe.";
 
     public ProductionProbe(IEventBus ignored) {

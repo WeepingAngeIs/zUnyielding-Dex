@@ -1,0 +1,79 @@
+# FancyMenu header fix and real native input verification
+
+## Exact candidate
+
+`unyielding-dex-0.1.0-test.2.jar`, 134,172 bytes, SHA-256
+`c81115a98003e2ac7b29468e9bc61d3de57500bb56d440f7fb3a50aefb509c7f`.
+
+Hosted build: [Run 24](https://github.com/WeepingAngeIs/zUnyielding-Dex/actions/runs/46831633356),
+product commit `811bb8fa8eb2263771fe855a653786f9ec882b5f`.
+The build artifact's `JAR_CHANGE_REPORT.json` compares every member with the
+immutable test.1 baseline. Only `DexScreen` class-family bytes and the mod version
+metadata changed; cache, networking, common/server code and other resources are
+byte-identical. That archive comparison is headless and has no screenshot.
+
+## Product change
+
+When FancyMenu is loaded, the header starts at least 48 physical pixels down,
+converted to logical coordinates at the current Minecraft GUI scale. This leaves
+space below the approximately 35-pixel toolbar observed in the exact 3.9.12 pack
+baseline. No FancyMenu class is linked and no map/viewer dependency is added.
+
+Search, filters, summaries, rows and the detail area reflow from the same inset.
+The visible row count comes from the remaining viewport. Compact windows use a
+32-pixel logical portrait and tighter gaps, preserving at least three full detail
+lines at 960 × 720 / GUI scale 3. Wheel handling is confined to the actual list and detail
+viewports instead of extending into the footer.
+
+This is a layout accommodation for the observed toolbar, not a general promise
+that every future custom overlay reserves the same geometry. Anya's ordinary GUI
+scale/resolution remains unconfirmed.
+
+## Focused production verification
+
+The production job downloads the immutable Run 24 candidate and checks its exact
+hash/size/build commit. It compiles only the separate probe, launches installed
+`forgeclient` and `forgeserver`, verifies actual packaged class origins, and uses
+the established approved public derived fixture. Both Drippy 3.1.5 artifacts,
+FancyMenu 3.9.12 and the original provider configuration remain installed.
+
+The only automated setup mutations in the new UI scenario are changing the CI
+window resolution/GUI scale between the two explicitly labeled test settings.
+Dex opens through real external Ctrl+J. A separate PID/window-verified XTest
+helper moves the pointer, checks its actual coordinates, clicks current widget
+rectangles, sends wheel events, and types the literal search text. The Java probe
+independently observes page, selected species, type index, search responder,
+pause state and detail-scroll changes. It reads product fields without writing
+them and never invokes a Dex widget callback. Input acknowledgments alone do not
+count as successful product behavior.
+
+GUI scale 2 at 1024 × 768 and compact GUI scale 3 at 960 × 720 each exercise Search, row selection,
+Next/Previous, list wheel down/up, Type and Shift-click reversal, Pause/Resume and
+the native Bulbasaur model. Compact mode additionally exercises overflowing
+detail scrolling down/up and real mouse Close. The pointer is moved to a neutral
+location after each action so test navigation does not add hover tooltips to
+the original captures. Audible narration, native title-menu mouse navigation,
+all form/shiny variants and every biome condition are outside this narrow run.
+
+Results are only established by the completed workflow's reports and original
+PNGs; this document does not predeclare a runtime or visual pass. Each generated
+evidence artifact records its exact verification commit/run and test JAR.
+
+## Evidence retained without repeat testing
+
+Passing production Run 23 and all earlier attempts remain byte-for-byte attributed
+to their original test.1 JAR and outcomes. In particular, Run 23's GUI scale 2 header
+defect is retained, not replaced by a new screenshot. The Run 17 cache/restart/
+reload/coexistence matrix keeps its historical development-launcher scope. No
+warm-cache matrix or actual Xaero adapter claim is added by this UI fix.
+
+The public Unyielding 1.0.14-derived fixture still lacks the required original
+companion 1766517/9598277 (approved-source HTTP 403) and EMI Accelerator 1542062/8443308.
+EMI itself is present. Kotlin for Forge 5.13.0 substitutes the original 5.12.0.
+The two FancyMenu adventure-button PNGs absent from the public overrides remain
+missing, with supplier unknown. No private inputs or replacement artwork are used.
+
+Only the existing isolated branch and standard free hosted Ubuntu runner are
+used. There is no local game/build, live/TEST installation, paid runner, merge,
+release or repository-visibility change. Captures and bounded logs/results are
+consolidated; game assets, world/player files and credentials are excluded.

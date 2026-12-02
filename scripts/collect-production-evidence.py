@@ -91,12 +91,27 @@ PRODUCTION_ATTEMPTS = (
      "capture_classification": "historical failed production attempt: original startup/title, actual joined-world Origins choices and blocking PauseScreen; no Dex image",
      "capture_scope": "Original Run22 game-window/framebuffer evidence with actual scenarios and dimensions. The client truly joined the TCP world and native Origins choices were confirmed. The file named production-native-origin-complete.png actually records PauseScreen; it is not proof of the helper's completed screen-clear gate. Dex entry and its final native readiness assertions remain unperformed.",
      "provider_scope": "Run22 verified the actual Drippy provider and exact packaged product under installed-release entrypoints. This startup identity and actual TCP join do not imply successful onboarding completion or Dex entry."},
+    {"run": f"https://github.com/{REPOSITORY}/actions/runs/46820798124",
+     "commit": "7e0ee9abe0bc81351f002711159a19c4d4e6231e", "artifact_id": 15576001856,
+     "zip_sha256": "5df918e2ed06b8eda1efa2d37fd42529242bdd7971275b0a3be78bfdf82c3242",
+     "metadata": {
+         "EVIDENCE.json": (644301, "be197957bccdc2166cbe28b809f48f73fd7984bdc782fe7d72f059ad3a4ed9ec"),
+         "README.md": (27359, "2e5251c176e69aa7a5c4af7899c52200d242b9c4d66cc4c3dfb4ab3013f3844c"),
+     },
+     "current_files": 67, "current_captures": 41, "total_files": 344,
+     "inherited_directories": ["attempts/run-46810199229", "attempts/run-46811191590", "attempts/run-46812604678", "attempts/run-46816056820", "attempts/run-46818320133"],
+     "runtime_outcome": "success",
+     "scope": "Passing frozen test.1 installed-release cold start, actual Drippy provider, settled FancyMenu title, real dedicated TCP join, native Ctrl+J Dex entry and rendered Bulbasaur. 82 client records (51 distinct names) and 15 headless server checks passed. Original GUI2 pixels show the confirmed toolbar/header collision; callback coverage did not establish mouse hits or scrolling. This original evidence is preserved and does not prove the new test.2 UI fix.",
+     "classification": "historical passing production flow with confirmed GUI2 header defect",
+     "capture_classification": "historical test.1 production originals: functional pass, GUI2 header occlusion observed",
+     "capture_scope": "All41 original Run23 captures retain exact test.1 JAR/run/commit attribution. GUI2 header occlusion is real; GUI3 title was readable. Headless server checks have no screenshot. No native mouse-hit or detail-scrolling claim is added retroactively.",
+     "provider_scope": "Run23 verified actual drippy_early_window provider instance and exact JAR, both Drippy artifacts/FancyMenu retained, genuine production client/server entrypoints and exact test.1 packaged origins."},
 )
-JAR = {"file": "unyielding-dex-0.1.0-test.1.jar", "bytes": 133738,
-       "sha256": "5c0e8a64c011447171cb7758726040e1a27b4472eb61559fd511518e492f3e2f"}
-SOURCE_COMMIT = "d23e05f40d65e6bd15282dae5410d0d1b2cbc858"
+JAR = {"file": "unyielding-dex-0.1.0-test.2.jar", "bytes": 134172,
+       "sha256": "c81115a98003e2ac7b29468e9bc61d3de57500bb56d440f7fb3a50aefb509c7f"}
+SOURCE_COMMIT = "811bb8fa8eb2263771fe855a653786f9ec882b5f"
 MAX_FILE_BYTES = 32 * 1024 * 1024
-MAX_TOTAL_BYTES = 160 * 1024 * 1024
+MAX_TOTAL_BYTES = 192 * 1024 * 1024
 SECRET_MARKERS = re.compile(rb"(?:github_pat_[A-Za-z0-9_]{30,}|gh[pousr]_[A-Za-z0-9]{30,}|-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----|Authorization:\s*Bearer\s+[^\s]{20,})", re.IGNORECASE)
 
 
@@ -251,13 +266,13 @@ def main():
             original_captures = [item for item in attempt.get("captures", []) if not item.get("reused")]
             inherited = attempt.get("retained_attempts", [])
             if (attempt.get("run") != definition["run"] or attempt.get("commit") != definition["commit"]
-                    or attempt.get("runtime_outcome") != "failure"
+                    or attempt.get("runtime_outcome") != definition.get("runtime_outcome", "failure")
                     or attempt.get("current_original_capture_count") != definition["current_captures"]
                     or len(originals) != definition["current_files"]
                     or len(original_captures) != definition["current_captures"]
                     or len(attempt.get("files", [])) != definition["total_files"]
                     or [item["directory"] for item in inherited] != definition["inherited_directories"]):
-                raise ValueError("Previous production identity, failed outcome or reviewed payload count changed")
+                raise ValueError("Previous production identity, original outcome or reviewed payload count changed")
             run_id = definition["run"].rsplit("/", 1)[-1]
             prefix = Path("attempts") / ("run-" + run_id)
             copied = {}
@@ -283,7 +298,7 @@ def main():
                     attributes = {"reused": True, "origin_file": original["file"],
                         "origin_run": definition["run"], "origin_commit": definition["commit"],
                         "source_artifact_id": definition["artifact_id"],
-                        "classification": "historical failed installed-release attempt"}
+                        "classification": definition.get("classification", "historical failed installed-release attempt")}
                 else:
                     raise ValueError("Previous production payload is outside its reviewed subset")
                 payload = read_payload(attempt_directory / relative, attempt_directory)
@@ -327,7 +342,7 @@ def main():
                 "audited_original_zip_sha256": definition["zip_sha256"],
                 "directory": prefix.as_posix(), "files": definition["current_files"] + 2,
                 "captures": definition["current_captures"],
-                "runtime_outcome": "failure",
+                "runtime_outcome": definition.get("runtime_outcome", "failure"),
                 "verification": "Independently pinned complete source EVIDENCE.json and README.md bytes, followed by every copied payload size/SHA-256 value. The current-attempt payloads and both source metadata files are retained unchanged. Inherited attempts retain their original paths, records and scopes; the 91-file Run17 history is checked against the separate retained copy without duplication. The ZIP digest records the independent archive audit, not a new ZIP hash of an extracted download.",
                 "source_metadata_scope": "source-EVIDENCE.json and source-README.md are unchanged complete source metadata. They also reference inherited history outside this attempt directory; that history is retained once at the consolidated artifact's root historical/ and attempts/ paths.",
                 "scope": definition["scope"]})
@@ -338,6 +353,7 @@ def main():
     # final directory rather than uploading any extra files that happen to exist
     # beside the probe output. The raw staging directory remains outside upload.
     patterns = ["build/production/*.json", "build/production/*.log",
+                "build/verified-dex/JAR_CHANGE_REPORT.json", "build/verified-dex/COMMIT.txt", "build/verified-dex/SHA256SUMS.txt",
                 "build/production-provenance.json",
                 "run-production-client/logs/latest.log", "run-production-server/logs/latest.log"]
     for pattern in patterns:
@@ -429,7 +445,8 @@ def main():
         "run_attempt": os.environ.get("GITHUB_RUN_ATTEMPT", "1"),
         "artifact_name": "unyielding-dex-production-evidence-" + commit,
         "exact_test_jar": {**JAR, "original_build_commit": SOURCE_COMMIT,
-            "source_artifact_id": 15428610715,
+            "source_artifact_id": 15579707900,
+            "original_build_run": f"https://github.com/{REPOSITORY}/actions/runs/46831633356",
             "identity_scope": "Expected immutable product; actual installed/code-source SHA checks are in launch/probe reports. Merely listing this hash does not establish that the JVM loaded it."},
         "runtime_loading_required": "Retail installed NeoForge forgeclient/forgeserver entrypoints, FMLLoader.isProduction=true and FMLEnvironment.production=true, packaged product class origin and SHA, separate CI probe JAR. No ModDevGradle development launch or directory classpath is accepted as production proof.",
         "baseline_required": "Both exact Drippy artifacts and FancyMenu remain present; original public-pack fml.toml selects drippy_early_window. The actual selected provider instance/class/code origin must be observed independently of configuration and screenshots.",
@@ -481,14 +498,14 @@ def main():
     else:
         lines += ["Historical consolidation was incomplete; inspect collection_errors in EVIDENCE.json.", ""]
     if retained_attempts:
-        lines += ["## Failed installed-release attempts retained unchanged", ""]
+        lines += ["## Earlier installed-release results retained unchanged", ""]
         for attempt in retained_attempts:
             prefix = attempt["directory"]
             original_run_id = attempt["run"].rsplit("/", 1)[-1]
-            lines += [f"[Run {original_run_id}]({attempt['run']}) at `{attempt['commit']}` remains **failed**. Its {attempt['files'] - 2} current-attempt payloads ({attempt['captures']} original captures) and two unchanged source metadata files are retained under `{prefix}/`.", "",
+            lines += [f"[Run {original_run_id}]({attempt['run']}) at `{attempt['commit']}` retains runtime outcome **{attempt['runtime_outcome']}**. Its {attempt['files'] - 2} current-attempt payloads ({attempt['captures']} original captures) and two unchanged source metadata files are retained under `{prefix}/`.", "",
                 attempt["scope"], "", attempt["verification"], "", attempt["source_metadata_scope"], "",
-                f"- [Original failed runtime report]({prefix}/current/build/production/runtime.json)",
-                f"- [Original client failure log]({prefix}/current/build/production/client.log)",
+                f"- [Original runtime report]({prefix}/current/build/production/runtime.json)",
+                f"- [Original client log]({prefix}/current/build/production/client.log)",
                 f"- [Original early capture index]({prefix}/current/build/production/early-captures.json)",
                 f"- [Unchanged original source manifest]({prefix}/source-EVIDENCE.json)", ""]
             if attempt["captures"] == 0:

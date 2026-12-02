@@ -2,7 +2,7 @@
 """Install pinned official release runtimes in a disposable GitHub-hosted fixture.
 
 This is launcher preparation, not a ModDevGradle game launch. Only the separate
-probe is built by Gradle; the tested product is retained byte-for-byte from Run 6.
+probe is built by Gradle; the tested product is retained byte-for-byte from the hosted UI candidate Run24.
 Downloaded game/mod/resource assets remain private to the disposable runner.
 """
 from __future__ import annotations
@@ -28,7 +28,7 @@ OUT = ROOT / "build/production"
 LAUNCHER = ROOT / "build/production-launcher"
 CLIENT = ROOT / "run-production-client"
 SERVER = ROOT / "run-production-server"
-PRODUCT_SHA = "5c0e8a64c011447171cb7758726040e1a27b4472eb61559fd511518e492f3e2f"
+PRODUCT_SHA = "c81115a98003e2ac7b29468e9bc61d3de57500bb56d440f7fb3a50aefb509c7f"
 INSTALLER_SHA = "d88b448eab73cd65bdf1720844a4828262de30a15fc71bd04dd81acc61c5399a"
 INSTALLER_URL = "https://maven.neoforged.net/releases/net/neoforged/neoforge/21.1.249/neoforge-21.1.249-installer.jar"
 MOJANG_VERSION_SHA1 = "ff28881989ffb510d0a02b605b0aeff6aebc314b"
@@ -230,19 +230,19 @@ def main() -> int:
             if any((game / folder).exists() for folder in ("world", "saves", ".unyieldingdex", "cache", "screenshots")):
                 raise RuntimeError("Production cold start requires fresh world, cache and screenshot paths")
             for source, expected, filename in (
-                (args.product_jar.resolve(), PRODUCT_SHA, "unyielding-dex-0.1.0-test.1.jar"),
+                (args.product_jar.resolve(), PRODUCT_SHA, "unyielding-dex-0.1.0-test.2.jar"),
                 (args.probe_jar.resolve(), None, "unyielding-dex-production-probe-1.jar"),
             ):
                 if not source.is_file() or source.is_symlink():
                     raise RuntimeError("Missing regular packaged artifact: " + source.name)
-                if expected is not None and (digest(source) != expected or source.stat().st_size != 133738):
-                    raise RuntimeError("Retained product differs from the exact Run 6 test JAR")
+                if expected is not None and (digest(source) != expected or source.stat().st_size != 134172):
+                    raise RuntimeError("Retained product differs from the exact Run24 UI candidate JAR")
                 destination = game / "mods" / filename
                 if destination.exists():
                     raise RuntimeError("Packaged mod would overwrite a fixture artifact")
                 shutil.copyfile(source, destination)
-        report["product"] = {"name": "unyielding-dex-0.1.0-test.1.jar", "sha256": PRODUCT_SHA, "bytes": 133738,
-                             "original_run": "46521807630", "original_commit": "d23e05f40d65e6bd15282dae5410d0d1b2cbc858"}
+        report["product"] = {"name": "unyielding-dex-0.1.0-test.2.jar", "sha256": PRODUCT_SHA, "bytes": 134172,
+                             "original_run": "46831633356", "original_commit": "811bb8fa8eb2263771fe855a653786f9ec882b5f"}
         report["probe"] = {"name": args.probe_jar.name, "sha256": digest(args.probe_jar), "commit": os.environ.get("GITHUB_SHA")}
         installer = OUT / "neoforge-21.1.249-installer.jar"
         fetch(INSTALLER_URL, installer, INSTALLER_SHA, "sha256", 6972110)

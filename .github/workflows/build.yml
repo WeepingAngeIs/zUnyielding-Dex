@@ -175,8 +175,8 @@ jobs:
       - name: Retrieve the exact packaged test JAR
         uses: actions/download-artifact@v4
         with:
-          name: unyielding-dex-test-d23e05f40d65e6bd15282dae5410d0d1b2cbc858
-          run-id: 46521807630
+          name: unyielding-dex-test-811bb8fa8eb2263771fe855a653786f9ec882b5f
+          run-id: 46831633356
           github-token: ${{ github.token }}
           path: build/verified-dex
       - name: Verify frozen product identity
@@ -184,11 +184,11 @@ jobs:
           python3 - <<'PY'
           import hashlib
           from pathlib import Path
-          jar = Path('build/verified-dex/unyielding-dex-0.1.0-test.1.jar')
-          expected = '5c0e8a64c011447171cb7758726040e1a27b4472eb61559fd511518e492f3e2f'
-          if jar.stat().st_size != 133738 or hashlib.sha256(jar.read_bytes()).hexdigest() != expected:
+          jar = Path('build/verified-dex/unyielding-dex-0.1.0-test.2.jar')
+          expected = 'c81115a98003e2ac7b29468e9bc61d3de57500bb56d440f7fb3a50aefb509c7f'
+          if jar.stat().st_size != 134172 or hashlib.sha256(jar.read_bytes()).hexdigest() != expected:
               raise SystemExit('The retained packaged product does not match the reviewed test JAR')
-          if Path('build/verified-dex/COMMIT.txt').read_text().strip() != 'd23e05f40d65e6bd15282dae5410d0d1b2cbc858':
+          if Path('build/verified-dex/COMMIT.txt').read_text().strip() != '811bb8fa8eb2263771fe855a653786f9ec882b5f':
               raise SystemExit('Unexpected original packaged-JAR commit')
           print('Verified original packaged product:', expected)
           PY
@@ -199,11 +199,11 @@ jobs:
           run-id: 46550701621
           github-token: ${{ github.token }}
           path: build/previous-run17-evidence
-      - name: Retain previous packaged-launch attempts
+      - name: Preserve passing production baseline and earlier attempts
         uses: actions/download-artifact@v4
         with:
-          name: unyielding-dex-production-evidence-5357fe459b8dc683c11cfbddb9fbfaffad8a1d71
-          run-id: 46818320133
+          name: unyielding-dex-production-evidence-7e0ee9abe0bc81351f002711159a19c4d4e6231e
+          run-id: 46820798124
           github-token: ${{ github.token }}
           path: build/previous-production-evidence
       - name: Compile only the separate production probe
@@ -217,12 +217,12 @@ jobs:
       - name: Prepare the official installed release runtime
         id: production_prepare
         timeout-minutes: 16
-        run: python3 scripts/prepare-production-runtime.py --product-jar build/verified-dex/unyielding-dex-0.1.0-test.1.jar --deadline-seconds 900
+        run: python3 scripts/prepare-production-runtime.py --product-jar build/verified-dex/unyielding-dex-0.1.0-test.2.jar --deadline-seconds 900
       - name: Bound additional swap on the disposable hosted runner
         id: hosted_swap
         timeout-minutes: 3
         run: python3 scripts/prepare-hosted-swap.py
-      - name: Production packaged-JAR cold startup and joined UI
+      - name: Packaged UI candidate with actual mouse hits and scrolling
         id: production_runtime
         timeout-minutes: 26
         env:

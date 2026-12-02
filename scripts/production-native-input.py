@@ -76,7 +76,7 @@ def main():
         ready = json.loads(marker)
         if ready.get("status") not in {"ready", "passed"} or ready.get("passed") is not True:
             raise RuntimeError("Native input requires an actual completed readiness milestone")
-        if ready.get("product_sha256") != "5c0e8a64c011447171cb7758726040e1a27b4472eb61559fd511518e492f3e2f":
+        if ready.get("product_sha256") != "c81115a98003e2ac7b29468e9bc61d3de57500bb56d440f7fb3a50aefb509c7f":
             raise RuntimeError("Readiness marker does not identify the exact frozen packaged product")
         report["ready_marker"] = {"file": args.ready.name,
                                   "sha256": hashlib.sha256(marker).hexdigest(), "bytes": len(marker)}

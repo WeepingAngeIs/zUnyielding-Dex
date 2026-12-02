@@ -1,0 +1,314 @@
+package dev.anya.unyieldingdex.productionprobe;
+
+import dev.anya.unyieldingdex.client.ClientData;
+import dev.anya.unyieldingdex.client.ClientRuntime;
+import dev.anya.unyieldingdex.client.DexScreen;
+import dev.anya.unyieldingdex.client.portrait.PortraitRequest;
+import dev.anya.unyieldingdex.client.portrait.PortraitService;
+import dev.anya.unyieldingdex.data.DexData;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Supplier;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.AbstractButton;
+import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.util.FormattedCharSequence;
+import org.lwjgl.glfw.GLFW;
+
+/** Observes actual XTest input; never calls product widgets or mutates their state. */
+final class NativeDexInteractions {
+    @FunctionalInterface interface Capture { boolean take(String label, String scenario); }
+    private final ProbeEvidence evidence;
+    private final Capture capture;
+    private final Map<String, Object> report = new LinkedHashMap<>();
+    private final List<Map<String, Object>> actions = new ArrayList<>();
+    private int scaleIndex, step, requestSequence, pendingId, resizeTicks;
+    private boolean acknowledged, compactResizing;
+    private long requestStarted;
+    private String pendingDigest, expectedSelection;
+    private List<String> firstRows;
+
+    NativeDexInteractions(ProbeEvidence evidence, Capture capture) {
+        this.evidence = evidence;
+        this.capture = capture;
+        report.put("scope", "Real XTest mouse hits, wheel events and literal search typing through the installed packaged candidate. Reflection only reads layout/selection/scroll state; it never writes fields or invokes product callbacks.");
+        report.put("inputs", actions);
+        report.put("audible_narration", "not tested; Linux narrator unavailable in prior fixture");
+        report.put("anya_actual_settings", "unknown; observed CI GUI2 and compact GUI3 only");
+        evidence.report.put("native_ui_interactions", report);
+    }
+
+    boolean poll(Minecraft minecraft) throws Exception {
+        String phase = scaleIndex == 0 ? "gui2" : "compact-gui3";
+        report.put("current_phase", phase);
+        report.put("step", step);
+        if (compactResizing) {
+            if (++resizeTicks < 20 || minecraft.getOverlay() != null) return false;
+            evidence.require("actual-compact-window", minecraft.getWindow().getWidth() == 960
+                && minecraft.getWindow().getHeight() == 720 && minecraft.getWindow().getGuiScale() == 3,
+                window(minecraft));
+            compactResizing = false;
+        }
+        // The final Close is the only action expected to remove the actual screen.
+        if (step == 14 && scaleIndex == 1 && pendingId > 0) {
+            if (!input(minecraft, "close", "click", () -> target(button(screen(minecraft), "Close")), "", 0, false)) return false;
+            evidence.require("native-mouse-close-returns-to-world", minecraft.screen == null && minecraft.level != null,
+                "Real pointer button events closed Dex; the actual joined world remains active");
+            report.put("status", "passed");
+            report.put("completed_native_inputs", actions.size());
+            return true;
+        }
+        DexScreen screen = screen(minecraft);
+        switch (step) {
+            case 0 -> {
+                if (!input(minecraft, "search-clear", "text", () -> target(search(screen)), "", 0, false)) return false;
+                evidence.require(phase + "-native-search-clear", search(screen).getValue().isEmpty()
+                    && screen.getFocused() == search(screen), "Actual mouse hit and Ctrl+A/Backspace focused and cleared Search");
+                firstRows = rowNames(screen);
+                evidence.require(phase + "-bounded-visible-rows", firstRows.size() >= 2 && firstRows.size() <= 12, firstRows);
+                layout(minecraft, phase);
+                if (!capture.take("ui-" + phase + "-header", "Candidate header with retained FancyMenu after actual search-field mouse hit; pointer parked, original observed " + phase + " dimensions")) return false;
+                advance();
+            }
+            case 1 -> {
+                if (!input(minecraft, "select-second-row", "click", () -> {
+                    AbstractButton row = rows(screen).get(1);
+                    expectedSelection = ((DexData.SpeciesEntry) field(row, "entry")).id();
+                    return target(row);
+                }, "", 0, false)) return false;
+                evidence.require(phase + "-native-row-hit", selected(screen).id().equals(expectedSelection),
+                    Map.of("expected_species", expectedSelection, "observed_species", selected(screen).id()));
+                advance();
+            }
+            case 2 -> {
+                if (!input(minecraft, "next-page", "click", () -> target(button(screen, "Next ›")), "", 0, false)) return false;
+                evidence.require(phase + "-native-next-hit", integer(screen, "page") == 1
+                    && !rowNames(screen).getFirst().equals(firstRows.getFirst()), rowNames(screen));
+                if (!capture.take("ui-" + phase + "-next", "Actual native left-click on Next changed visible rows; original " + phase + " framebuffer")) return false;
+                advance();
+            }
+            case 3 -> {
+                if (!input(minecraft, "previous-page", "click", () -> target(button(screen, "‹ Prev")), "", 0, false)) return false;
+                evidence.require(phase + "-native-previous-hit", integer(screen, "page") == 0
+                    && rowNames(screen).equals(firstRows), "Real Previous click restored the original page");
+                advance();
+            }
+            case 4 -> {
+                if (!input(minecraft, "list-wheel-down", "scroll", () -> target(rows(screen).getFirst()), "", -1, false)) return false;
+                evidence.require(phase + "-native-list-wheel-down", integer(screen, "page") == 1
+                    && !rowNames(screen).getFirst().equals(firstRows.getFirst()), rowNames(screen));
+                advance();
+            }
+            case 5 -> {
+                if (!input(minecraft, "list-wheel-up", "scroll", () -> target(rows(screen).getFirst()), "", 1, false)) return false;
+                evidence.require(phase + "-native-list-wheel-up", integer(screen, "page") == 0
+                    && rowNames(screen).equals(firstRows), "Actual reverse wheel restored the original page");
+                advance();
+            }
+            case 6 -> {
+                if (!input(minecraft, "type-next", "click", () -> target(type(screen)), "", 0, false)) return false;
+                evidence.require(phase + "-native-type-hit", integer(screen, "typeIndex") == 1
+                    && !type(screen).getMessage().getString().equals("Type: all"), type(screen).getMessage().getString());
+                advance();
+            }
+            case 7 -> {
+                if (!input(minecraft, "type-shift-previous", "click", () -> target(type(screen)), "", 0, true)) return false;
+                evidence.require(phase + "-native-shift-type-hit", integer(screen, "typeIndex") == 0
+                    && type(screen).getMessage().getString().equals("Type: all"), "Actual Shift+mouse click restored all types");
+                advance();
+            }
+            case 8 -> {
+                if (!input(minecraft, "pause-art", "click", () -> target(button(screen, "Pause art")), "", 0, false)) return false;
+                evidence.require(phase + "-native-pause-hit", ClientRuntime.portraits().isPaused()
+                    && button(screen, "Resume art") != null, "Actual mouse hit changed pause state and button label");
+                advance();
+            }
+            case 9 -> {
+                if (!input(minecraft, "resume-art", "click", () -> target(button(screen, "Resume art")), "", 0, false)) return false;
+                evidence.require(phase + "-native-resume-hit", !ClientRuntime.portraits().isPaused()
+                    && button(screen, "Pause art") != null, "Actual mouse hit resumed bounded portrait work");
+                advance();
+            }
+            case 10 -> {
+                if (!input(minecraft, "search-bulbasaur", "text", () -> target(search(screen)), "bulbasaur", 0, false)) return false;
+                evidence.require(phase + "-native-search-typing", search(screen).getValue().equals("bulbasaur")
+                    && rows(screen).size() == 1 && selected(screen).id().equals("cobblemon:bulbasaur"), rowNames(screen));
+                advance();
+            }
+            case 11 -> {
+                var species = selected(screen);
+                var form = species.forms().getFirst();
+                var request = new PortraitRequest(species.id(), form.name(), form.aspects(), false);
+                var service = ClientRuntime.portraits();
+                var body = ClientData.report(species.id());
+                if (service.status(request) == PortraitService.Status.MISSING) throw new IllegalStateException("Actual Bulbasaur artwork missing");
+                if (service.status(request) != PortraitService.Status.READY || !List.of("OK", "HIDDEN").contains(body.status())) return false;
+                evidence.require(phase + "-actual-native-model-ready", service.metrics().rendered() > 0,
+                    "Selected portrait is READY and native renderer has produced visible portraits; no repeated cache matrix");
+                report.put(phase + "_model", Map.of("species", species.id(), "form", form.name(), "shiny", false,
+                    "status", service.status(request).name(), "metrics", service.metrics(),
+                    "spawn_status", body.status(), "spawn_note", body.note()));
+                layout(minecraft, phase);
+                if (!capture.take("ui-" + phase + "-model", "Real mouse-selected search field and native typed Bulbasaur result; actual rendered model and server visibility reply, with pointer parked")) return false;
+                advance();
+            }
+            case 12 -> {
+                if (scaleIndex == 0) {
+                    scaleIndex = 1; step = 0; pendingId = 0; acknowledged = false;
+                    minecraft.options.guiScale().set(3);
+                    GLFW.glfwSetWindowSize(minecraft.getWindow().getWindow(), 960, 720);
+                    minecraft.resizeDisplay();
+                    compactResizing = true; resizeTicks = 0;
+                    return false;
+                }
+                evidence.require("compact-native-detail-overflow-exists", maxScroll(screen) > 0,
+                    Map.of("line_count", lines(screen).size(), "maximum_scroll", maxScroll(screen), "detail_top", integer(screen, "detailTop")));
+                if (!input(minecraft, "details-wheel-down", "scroll", () -> detailTarget(screen), "", -1, false)) return false;
+                int offset = integer(screen, "detailScroll");
+                evidence.require("compact-native-details-wheel-down", offset > 0 && offset <= maxScroll(screen)
+                    && integer(screen, "page") == 0, Map.of("observed_scroll", offset, "maximum_scroll", maxScroll(screen),
+                        "first_visible_line", plain(lines(screen).get(offset))));
+                if (!capture.take("ui-compact-gui3-details-scrolled", "Actual mouse wheel over the detail viewport moved its scroll offset and visible text; species page stayed unchanged")) return false;
+                advance();
+            }
+            case 13 -> {
+                if (!input(minecraft, "details-wheel-up", "scroll", () -> detailTarget(screen), "", 1, false)) return false;
+                evidence.require("compact-native-details-wheel-up", integer(screen, "detailScroll") == 0
+                    && integer(screen, "page") == 0, "Actual reverse detail wheel restored its top without paging the species list");
+                if (!capture.take("ui-compact-gui3-details-top", "Actual reverse mouse wheel restored the original detail top; retained FancyMenu and corrected header remain visible")) return false;
+                advance();
+            }
+            case 14 -> input(minecraft, "close", "click", () -> target(button(screen, "Close")), "", 0, false);
+            default -> throw new IllegalStateException("Unknown native UI scenario step " + step);
+        }
+        return false;
+    }
+
+    private boolean input(Minecraft minecraft, String name, String operation, Supplier<Map<String, Object>> target,
+                          String text, int wheel, boolean shift) throws IOException {
+        if (acknowledged) return true;
+        if (pendingId == 0) {
+            pendingId = ++requestSequence;
+            if (pendingId > 80) throw new IllegalStateException("Native input count exceeds its bound");
+            Map<String, Object> request = new LinkedHashMap<>();
+            request.put("schema", 1); request.put("status", "ready"); request.put("passed", true);
+            request.put("product_sha256", ProductionProbe.PRODUCT_SHA);
+            request.put("commit", System.getenv("GITHUB_SHA")); request.put("run_id", System.getenv("GITHUB_RUN_ID"));
+            request.put("pid", ProcessHandle.current().pid()); request.put("request_id", pendingId);
+            request.put("name", (scaleIndex == 0 ? "gui2-" : "compact-gui3-") + name);
+            request.put("screen", screen(minecraft).getClass().getName()); request.put("window", window(minecraft));
+            Map<String, Object> actualTarget = target.get();
+            if (Boolean.FALSE.equals(actualTarget.get("visible")) || Boolean.FALSE.equals(actualTarget.get("active")))
+                throw new IllegalStateException("Native input target is not visible and active");
+            request.put("operation", operation); request.put("target", actualTarget);
+            request.put("text", text); request.put("wheel", wheel); request.put("shift", shift);
+            evidence.write("production-client-ui-request.json", request);
+            pendingDigest = ProbeEvidence.sha256(evidence.artifact("production-client-ui-request.json"));
+            requestStarted = System.nanoTime();
+            evidence.checkpoint("native-ui-" + request.get("name"));
+            return false;
+        }
+        if (System.nanoTime() - requestStarted > 20_000_000_000L) throw new IllegalStateException("Native UI request timed out: " + name);
+        var ack = evidence.readSignal("production-client-ui-input.json");
+        if (ack == null || !ack.has("request_id") || ack.get("request_id").getAsInt() != pendingId) return false;
+        evidence.require("native-input-ack-" + pendingId, ack.has("events_sent") && ack.get("events_sent").getAsBoolean()
+            && ack.get("focus_verified").getAsBoolean() && ack.get("owner_pid").getAsLong() == ProcessHandle.current().pid()
+            && ack.has("pointer_at_target_verified") && ack.get("pointer_at_target_verified").getAsBoolean()
+            && ack.get("request_sha256").getAsString().equals(pendingDigest), ack);
+        actions.add(Map.of("request_id", pendingId, "phase", scaleIndex == 0 ? "gui2" : "compact-gui3",
+            "step", step, "acknowledgment", ack));
+        acknowledged = true;
+        return true;
+    }
+
+    private void advance() { step++; pendingId = 0; acknowledged = false; }
+
+    private void layout(Minecraft minecraft, String phase) {
+        DexScreen screen = screen(minecraft);
+        double scale = minecraft.getWindow().getGuiScale();
+        int header = integer(screen, "headerY"), detailTop = integer(screen, "detailTop");
+        var layout = new LinkedHashMap<String, Object>();
+        layout.put("window", window(minecraft));
+        layout.put("header", Map.of("logical_x", 12, "logical_y", header, "physical_y", header * scale,
+            "logical_width", minecraft.font.width(screen.getTitle()), "logical_height", minecraft.font.lineHeight,
+            "reserved_top_physical_pixels", 48));
+        layout.put("detail_viewport", Map.of("top", detailTop, "bottom", screen.height - 36,
+            "visible_full_lines", (screen.height - 36 - detailTop) / 11, "scroll", integer(screen, "detailScroll"),
+            "maximum_scroll", maxScroll(screen)));
+        layout.put("widgets", screen.children().stream().filter(AbstractWidget.class::isInstance)
+            .map(AbstractWidget.class::cast).filter(widget -> widget.visible).map(NativeDexInteractions::target).toList());
+        layout.put("visual_scope", "Original pixels still require inspection for external overlays; native hits are independently observed by this run");
+        report.put(phase + "_layout", layout);
+        evidence.require(phase + "-header-below-reserved-toolbar-band", header * scale >= 48
+            && header + minecraft.font.lineHeight < search(screen).getY(), layout.get("header"));
+        evidence.require(phase + "-visible-controls-in-canvas", screen.children().stream()
+            .filter(AbstractWidget.class::isInstance).map(AbstractWidget.class::cast)
+            .filter(widget -> widget.visible).allMatch(widget -> widget.getX() >= 0 && widget.getY() >= header
+                && widget.getX() + widget.getWidth() <= screen.width && widget.getY() + widget.getHeight() <= screen.height),
+            "Observed visible widget rectangles; actual input outcomes are separate checks");
+        evidence.require(phase + "-detail-viewport-retains-lines", screen.height - 36 - detailTop >= 33, layout.get("detail_viewport"));
+        if (scaleIndex == 0) evidence.require("actual-gui2-window", minecraft.getWindow().getWidth() == 1024
+            && minecraft.getWindow().getHeight() == 768 && scale == 2, window(minecraft));
+    }
+
+    private static Map<String, Object> window(Minecraft minecraft) {
+        var window = minecraft.getWindow();
+        return Map.of("physical_width", window.getWidth(), "physical_height", window.getHeight(),
+            "logical_width", window.getGuiScaledWidth(), "logical_height", window.getGuiScaledHeight(),
+            "actual_gui_scale", window.getGuiScale(), "configured_gui_scale", minecraft.options.guiScale().get());
+    }
+    private static Map<String, Object> target(AbstractWidget widget) {
+        return Map.of("class", widget.getClass().getName(), "label", widget.getMessage().getString(),
+            "x", widget.getX(), "y", widget.getY(), "width", widget.getWidth(), "height", widget.getHeight(),
+            "visible", widget.visible, "active", widget.active);
+    }
+    private static Map<String, Object> detailTarget(DexScreen screen) {
+        int x = integer(screen, "detailX"), y = integer(screen, "detailTop");
+        return Map.of("label", "actual details viewport", "x", x + 2, "y", y + 1,
+            "width", screen.width - x - 18, "height", screen.height - 38 - y);
+    }
+    private static DexScreen screen(Minecraft minecraft) {
+        if (!(minecraft.screen instanceof DexScreen result) || minecraft.getOverlay() != null)
+            throw new IllegalStateException("Actual packaged Dex is not the current unobscured native screen");
+        return result;
+    }
+    private static Button button(DexScreen screen, String label) {
+        return screen.children().stream().filter(Button.class::isInstance).map(Button.class::cast)
+            .filter(value -> value.visible && value.active && value.getMessage().getString().equals(label)).findFirst()
+            .orElseThrow(() -> new IllegalStateException("Actual active button is missing: " + label));
+    }
+    private static Button type(DexScreen screen) {
+        return screen.children().stream().filter(Button.class::isInstance).map(Button.class::cast)
+            .filter(value -> value.visible && value.active && value.getMessage().getString().startsWith("Type: ")).findFirst().orElseThrow();
+    }
+    private static EditBox search(DexScreen screen) {
+        return screen.children().stream().filter(EditBox.class::isInstance).map(EditBox.class::cast)
+            .filter(value -> value.getMessage().getString().equals("Search species name, registry ID, or Pokédex number")).findFirst().orElseThrow();
+    }
+    private static List<AbstractButton> rows(DexScreen screen) {
+        return screen.children().stream().filter(AbstractButton.class::isInstance).map(AbstractButton.class::cast)
+            .filter(value -> value.visible && value.getClass().getName().equals("dev.anya.unyieldingdex.client.DexScreen$Row")).toList();
+    }
+    private static List<String> rowNames(DexScreen screen) { return rows(screen).stream().map(value -> value.getMessage().getString()).toList(); }
+    private static DexData.SpeciesEntry selected(DexScreen screen) { return (DexData.SpeciesEntry) field(screen, "selected"); }
+    @SuppressWarnings("unchecked") private static List<FormattedCharSequence> lines(DexScreen screen) { return (List<FormattedCharSequence>) field(screen, "detailLines"); }
+    private static int maxScroll(DexScreen screen) { return Math.max(0, lines(screen).size() - Math.max(1, (screen.height - 36 - integer(screen, "detailTop")) / 11)); }
+    private static int integer(Object owner, String name) { return ((Number) field(owner, name)).intValue(); }
+    private static Object field(Object owner, String name) {
+        try {
+            var field = owner.getClass().getDeclaredField(name);
+            if (!field.trySetAccessible()) throw new IllegalAccessException("Read-only field unavailable: " + name);
+            return field.get(owner);
+        } catch (ReflectiveOperationException exception) { throw new IllegalStateException("Read-only product observation failed: " + name, exception); }
+    }
+    private static String plain(FormattedCharSequence line) {
+        StringBuilder value = new StringBuilder();
+        line.accept((index, style, codepoint) -> { value.appendCodePoint(codepoint); return true; });
+        return value.toString();
+    }
+}
