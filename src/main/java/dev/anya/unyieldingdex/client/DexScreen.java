@@ -14,6 +14,7 @@ import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
+import net.neoforged.fml.ModList;
 import org.lwjgl.glfw.GLFW;
 import java.util.*;
 
@@ -21,6 +22,10 @@ import java.util.*;
 public final class DexScreen extends Screen {
     private static final int TEXT = 0xffe8e5ff, MUTED = 0xffb4b3cf, ACCENT = 0xffc4abff;
     private static final int ROW_HEIGHT = 32;
+    // FancyMenu's retained editor toolbar is about 35 physical pixels tall in
+    // the verified pack. Reserve 48 pixels, independent of Minecraft GUI scale.
+    // This is an optional layout accommodation, with no FancyMenu class linkage.
+    private static final int FANCY_MENU_SAFE_TOP_PIXELS = 48;
     private List<DexData.SpeciesEntry> catalog;
     private List<String> types;
     private final List<Row> rows = new ArrayList<>();
@@ -31,6 +36,7 @@ public final class DexScreen extends Screen {
     private String searchValue = "", biomeValue = "";
     private DexData.SpeciesEntry selected;
     private int typeIndex, progressIndex, page, formIndex, rowCount, listWidth, detailX, detailWidth, detailTop;
+    private int headerY, topOffset, rowsTop, portraitSize;
     private int detailScroll, ticks, lastRevision = -1, seenCount, caughtCount;
     private int lastCatalogRevision = ClientData.catalogRevision();
     private boolean shiny;
@@ -48,27 +54,32 @@ public final class DexScreen extends Screen {
         var all = new ArrayList<String>(); all.add("all"); all.addAll(set); types = List.copyOf(all);
     }
     @Override protected void init() {
+        double guiScale = minecraft.getWindow().getGuiScale();
+        headerY = ModList.get().isLoaded("fancymenu")
+                ? Math.max(12, (int) Math.ceil(FANCY_MENU_SAFE_TOP_PIXELS / guiScale)) : 12;
+        topOffset = headerY - 12;
+        rowsTop = 102 + topOffset;
         listWidth = Math.max(104, Math.min(224, (width - 36) * 43 / 100));
         detailX = 24 + listWidth;
         detailWidth = Math.max(72, width - detailX - 12);
-        rowCount = Math.max(1, Math.min(12, (height - 144) / ROW_HEIGHT));
+        rowCount = Math.max(1, Math.min(12, (height - 32 - rowsTop) / ROW_HEIGHT));
         rows.clear();
-        search = new EditBox(font, 12, 30, Math.max(84, width - 112), 20, Component.literal("Search species name, registry ID, or Pokédex number"));
+        search = new EditBox(font, 12, 30 + topOffset, Math.max(84, width - 112), 20, Component.literal("Search species name, registry ID, or Pokédex number"));
         search.setMaxLength(128); search.setHint(Component.literal("Search name / species / number")); search.setValue(searchValue);
         search.setResponder(value -> { searchValue = value; applyFilters(true); }); addRenderableWidget(search);
         pause = addRenderableWidget(Button.builder(Component.literal(ClientRuntime.portraits().isPaused() ? "Resume art" : "Pause art"), button -> {
             var service = ClientRuntime.portraits(); service.setPaused(!service.isPaused());
             button.setMessage(Component.literal(service.isPaused() ? "Resume art" : "Pause art"));
-        }).bounds(width - 92, 30, 80, 20).tooltip(Tooltip.create(Component.literal("Pause new portrait work. Existing cached portraits stay available."))).build());
+        }).bounds(width - 92, 30 + topOffset, 80, 20).tooltip(Tooltip.create(Component.literal("Pause new portrait work. Existing cached portraits stay available."))).build());
         typeButton = addRenderableWidget(Button.builder(Component.literal("Type: " + types.get(typeIndex)), button -> {
             typeIndex = (typeIndex + (hasShiftDown() ? types.size() - 1 : 1)) % types.size();
             button.setMessage(Component.literal("Type: " + types.get(typeIndex))); applyFilters(true);
-        }).bounds(12, 56, 82, 20).tooltip(Tooltip.create(Component.literal("Cycle types; Shift-click goes back. Matches alternate forms too."))).build());
+        }).bounds(12, 56 + topOffset, 82, 20).tooltip(Tooltip.create(Component.literal("Cycle types; Shift-click goes back. Matches alternate forms too."))).build());
         progressButton = addRenderableWidget(Button.builder(Component.literal(PROGRESS[progressIndex]), button -> {
             progressIndex = (progressIndex + 1) % PROGRESS.length;
             button.setMessage(Component.literal(PROGRESS[progressIndex])); applyFilters(true);
-        }).bounds(98, 56, 62, 20).tooltip(Tooltip.create(Component.literal("Filter by Cobblemon's native seen / owned record."))).build());
-        biome = new EditBox(font, 164, 56, Math.max(40, width - 176), 20, Component.literal("Filter loaded server biome ID or #namespace:tag"));
+        }).bounds(98, 56 + topOffset, 62, 20).tooltip(Tooltip.create(Component.literal("Filter by Cobblemon's native seen / owned record."))).build());
+        biome = new EditBox(font, 164, 56 + topOffset, Math.max(40, width - 176), 20, Component.literal("Filter loaded server biome ID or #namespace:tag"));
         biome.setMaxLength(128); biome.setHint(Component.literal("Biome ID / #tag")); biome.setValue(biomeValue);
         biome.setResponder(value -> { biomeValue = value; ClientData.filterBiome(value); applyFilters(true); }); addRenderableWidget(biome);
         biome.setTooltip(Tooltip.create(Component.literal("Enter an ID fragment, e.g. plains, or a full #namespace:tag. Uses server rules and visibility policy.")));
@@ -86,9 +97,12 @@ public final class DexScreen extends Screen {
         shinyButton = addRenderableWidget(Button.builder(Component.literal("Normal"), b -> {
             shiny = !shiny; updateFormButtons();
         }).bounds(detailX + detailWidth - 58, 174, 58, 20).tooltip(Tooltip.create(Component.literal("Preview normal or shiny artwork; does not change collection progress."))).build());
-        detailTop = 202;
-        // Small windows keep more room for conditions by shrinking the portrait area.
-        if (height < 300) { formButton.setY(148); shinyButton.setY(148); detailTop = 174; }
+        // Reflow the detail section with the same inset. Compact windows shrink
+        // the portrait before sacrificing the scrollable conditions viewport.
+        portraitSize = height < 300 ? 32 : 64;
+        int formY = rowsTop + portraitSize + (height < 300 ? 6 : 8);
+        formButton.setY(formY); shinyButton.setY(formY);
+        detailTop = formY + (height < 300 ? 24 : 28);
         ClientData.filterBiome(biomeValue);
         applyFilters(false); updateProgress(); setInitialFocus(search);
     }
@@ -110,7 +124,7 @@ public final class DexScreen extends Screen {
         rows.clear();
         int start = page * rowCount, end = Math.min(filtered.size(), start + rowCount);
         for (int i = start; i < end; i++) {
-            var row = new Row(12, 102 + (i - start) * ROW_HEIGHT, listWidth, ROW_HEIGHT - 2, filtered.get(i));
+            var row = new Row(12, rowsTop + (i - start) * ROW_HEIGHT, listWidth, ROW_HEIGHT - 2, filtered.get(i));
             rows.add(addRenderableWidget(row));
             if (row.entry.id().equals(focusedId)) setFocused(row);
         }
@@ -224,11 +238,11 @@ public final class DexScreen extends Screen {
     @Override public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) { }
     @Override public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         graphics.fillGradient(0, 0, width, height, 0xf515182b, 0xf5231839);
-        graphics.drawString(font, title, 12, 12, TEXT, false);
+        graphics.drawString(font, title, 12, headerY, TEXT, false);
         String progress = ClientProgress.isSynchronized() ? "Seen " + seenCount + " · Caught " + caughtCount : "Progress: unknown / awaiting native sync";
-        if (width >= 480) graphics.drawString(font, shortText(progress, width - 160), 152, 12, MUTED, false);
-        graphics.fill(10, 100, 14 + listWidth, height - 32, 0x55101427);
-        graphics.fill(detailX - 4, 100, width - 10, height - 32, 0x5510152a);
+        if (width >= 480) graphics.drawString(font, shortText(progress, width - 160), 152, headerY, MUTED, false);
+        graphics.fill(10, rowsTop - 2, 14 + listWidth, height - 32, 0x55101427);
+        graphics.fill(detailX - 4, rowsTop - 2, width - 10, height - 32, 0x5510152a);
         var biomeStatus = ClientData.biomeBody();
         String resultText = filtered.size() + " / " + catalog.size() + " species";
         if (biomeStatus != null && !biomeStatus.status().equals("OK")) resultText = biomeStatus.note();
@@ -236,21 +250,20 @@ public final class DexScreen extends Screen {
         String pageLabel = (page + 1) + " / " + Math.max(1, (filtered.size() + rowCount - 1) / rowCount);
         boolean compactFooter = width < 380;
         int summaryWidth = width - 24 - (compactFooter ? font.width(pageLabel) + 12 : 0);
-        graphics.drawString(font, shortText(resultText, summaryWidth), 12, 84, MUTED, false);
-        if (compactFooter) graphics.drawString(font, pageLabel, width - 12 - font.width(pageLabel), 84, MUTED, false);
+        graphics.drawString(font, shortText(resultText, summaryWidth), 12, 84 + topOffset, MUTED, false);
+        if (compactFooter) graphics.drawString(font, pageLabel, width - 12 - font.width(pageLabel), 84 + topOffset, MUTED, false);
         if (filtered.isEmpty()) {
             var empty = font.split(Component.literal(catalog.isEmpty() ? "The server has not supplied a species registry yet." : "No matches. Clear filters to browse all species."), listWidth - 8);
-            int y = 108; for (var line : empty) { graphics.drawString(font, line, 16, y, MUTED, false); y += 11; }
+            int y = rowsTop + 6; for (var line : empty) { graphics.drawString(font, line, 16, y, MUTED, false); y += 11; }
         }
         if (selected != null) renderSelected(graphics, mouseX, mouseY);
         if (!compactFooter) graphics.drawString(font, pageLabel, 130, height - 20, MUTED, false);
         super.render(graphics, mouseX, mouseY, partialTick);
     }
     private void renderSelected(GuiGraphics g, int mouseX, int mouseY) {
-        int portraitSize = height < 300 ? 40 : 64;
-        ClientRuntime.portraits().draw(g, portrait(selected, true), detailX + detailWidth - portraitSize - 2, 104, portraitSize);
+        ClientRuntime.portraits().draw(g, portrait(selected, true), detailX + detailWidth - portraitSize - 2, rowsTop + 2, portraitSize);
         var heading = font.split(Component.literal(selected.displayName()), Math.max(40, detailWidth - portraitSize - 8));
-        int y = 106; for (var line : heading.subList(0, Math.min(2, heading.size()))) { g.drawString(font, line, detailX + 2, y, ACCENT, false); y += 10; }
+        int y = rowsTop + 4; for (var line : heading.subList(0, Math.min(2, heading.size()))) { g.drawString(font, line, detailX + 2, y, ACCENT, false); y += 10; }
         g.drawString(font, shortText(String.join(" / ", form() == null ? selected.types() : form().types()), detailWidth - portraitSize - 8), detailX + 2, y + 2, MUTED, false);
         if (height >= 300) g.drawString(font, progressLabel(ClientProgress.read(selected.id())), detailX + 2, y + 14, MUTED, false);
         int bottom = height - 36;
@@ -268,8 +281,12 @@ public final class DexScreen extends Screen {
         }
     }
     @Override public boolean mouseScrolled(double x, double y, double dx, double dy) {
-        if (x >= detailX && y >= detailTop) { detailScroll = Math.max(0, Math.min(maxScroll(), detailScroll - (int) Math.signum(dy) * 3)); return true; }
-        if (x < detailX && y >= 100) { page = Math.max(0, Math.min(Math.max(0, (filtered.size() - 1) / rowCount), page - (int) Math.signum(dy))); rebuildRows(); return true; }
+        if (x >= detailX && x < width - 12 && y >= detailTop && y < height - 36) {
+            detailScroll = Math.max(0, Math.min(maxScroll(), detailScroll - (int) Math.signum(dy) * 3)); return true;
+        }
+        if (x >= 12 && x < 12 + listWidth && y >= rowsTop && y < height - 32) {
+            page = Math.max(0, Math.min(Math.max(0, (filtered.size() - 1) / rowCount), page - (int) Math.signum(dy))); rebuildRows(); return true;
+        }
         return super.mouseScrolled(x, y, dx, dy);
     }
     @Override public boolean keyPressed(int key, int scanCode, int modifiers) {

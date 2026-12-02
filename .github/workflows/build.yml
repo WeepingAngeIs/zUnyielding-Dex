@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   build:
-    if: ${{ !contains(github.event.head_commit.message, '[production-only]') }}
+    if: ${{ !contains(github.event.head_commit.message, '[production-only]') && !contains(github.event.head_commit.message, '[ui-candidate]') }}
     # Standard GitHub-hosted runner; this repository is public. No larger/paid runner.
     runs-on: ubuntu-24.04
     timeout-minutes: 35
@@ -123,6 +123,35 @@ jobs:
           path: build/evidence/
           overwrite: true
           if-no-files-found: ignore
+          retention-days: 30
+
+  ui_candidate:
+    if: ${{ contains(github.event.head_commit.message, '[ui-candidate]') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build the narrow UI candidate only
+        run: ./gradlew --no-daemon --max-workers=1 --no-parallel -Dorg.gradle.jvmargs=-Xmx1536m clean jar
+      - name: Retrieve the immutable original for byte-level scope comparison
+        uses: actions/download-artifact@v4
+        with:
+          name: unyielding-dex-test-d23e05f40d65e6bd15282dae5410d0d1b2cbc858
+          run-id: 46521807630
+          github-token: ${{ github.token }}
+          path: build/original-dex
+      - name: Record exact candidate and unchanged non-UI contents
+        run: python3 scripts/record-ui-candidate.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unyielding-dex-test-${{ github.sha }}
+          path: build/delivery/
+          if-no-files-found: error
           retention-days: 30
 
   production:
