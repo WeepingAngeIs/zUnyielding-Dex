@@ -324,7 +324,21 @@ def main() -> int:
                     if target.exists() and target.read_bytes() != data:
                         raise RuntimeError("Conflicting native library extraction")
                     target.write_bytes(data)
-        classpath.append(client_jar)
+        # The installed production client locator supplies the complete game
+        # module from these installer outputs. The raw obfuscated vanilla JAR is
+        # an installer input, not an additional runtime module: appending it as
+        # 1.21.1.jar escapes the official ${version_name}.jar ignore-list entry
+        # and creates a duplicate _1._21._1 module (observed in Run18).
+        minecraft_game_layer_inputs = [
+            libraries / "net/minecraft/client/1.21.1-20240808.144430/client-1.21.1-20240808.144430-srg.jar",
+            libraries / "net/minecraft/client/1.21.1-20240808.144430/client-1.21.1-20240808.144430-extra.jar",
+            libraries / "net/neoforged/neoforge/21.1.249/neoforge-21.1.249-client.jar",
+            libraries / "net/neoforged/neoforge/21.1.249/neoforge-21.1.249-universal.jar",
+        ]
+        if any(not path.is_file() or path.is_symlink() for path in minecraft_game_layer_inputs):
+            raise RuntimeError("Incomplete official installer game-layer outputs")
+        if client_jar in classpath:
+            raise RuntimeError("Raw vanilla installer input must not become a duplicate release game module")
         if any(not path.is_file() for path in classpath):
             raise RuntimeError("Incomplete installed-release classpath")
         # Synthetic offline identity for the disposable localhost fixture only.
@@ -350,6 +364,10 @@ def main() -> int:
                   "source_class_directories_on_runtime_classpath": [], "production_property_override": False,
                   "minecraft_assets_index_sha1": index["sha1"], "release_metadata_sha256": digest(release_path),
                   "server_argument_file_sha256": digest(server_args),
+                  "minecraft_game_layer_inputs": [{"path": str(path.relative_to(ROOT)), "sha256": digest(path)}
+                                                  for path in minecraft_game_layer_inputs],
+                  "raw_vanilla_client_on_runtime_classpath": False,
+                  "minecraft_loading_basis": "FML4.0.44 ProductionClientProvider loads client:srg/client:extra and NeoForgeClientLaunchHandler adds NeoForge:client plus universal through libraryDirectory; the raw vanilla JAR is retained solely as installer input",
                   "classpath_artifacts": [{"path": str(path.relative_to(ROOT)), "sha256": digest(path)} for path in classpath]}
         atomic_json(OUT / "launch.json", launch)
         report.update(status="ready", launch_manifest="build/production/launch.json", classpath_artifact_count=len(classpath),

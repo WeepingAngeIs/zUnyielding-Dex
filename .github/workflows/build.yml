@@ -170,6 +170,13 @@ jobs:
           run-id: 46550701621
           github-token: ${{ github.token }}
           path: build/previous-run17-evidence
+      - name: Retain the first packaged-launch attempt
+        uses: actions/download-artifact@v4
+        with:
+          name: unyielding-dex-production-evidence-8ce7b9dddd736a0d035a45de2e7b18d5cd750f04
+          run-id: 46810199229
+          github-token: ${{ github.token }}
+          path: build/previous-production-evidence
       - name: Compile only the separate production probe
         id: probe_compile
         timeout-minutes: 10
@@ -196,7 +203,7 @@ jobs:
           PRODUCTION_PACK_OUTCOME: ${{ steps.production_pack.outcome }}
           PRODUCTION_PREPARE_OUTCOME: ${{ steps.production_prepare.outcome }}
           PRODUCTION_RUNTIME_OUTCOME: ${{ steps.production_runtime.outcome }}
-        run: python3 scripts/collect-production-evidence.py --previous build/previous-run17-evidence
+        run: python3 scripts/collect-production-evidence.py --previous build/previous-run17-evidence --previous-production build/previous-production-evidence
       - uses: actions/upload-artifact@v4
         if: always()
         with:

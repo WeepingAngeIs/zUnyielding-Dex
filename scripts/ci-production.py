@@ -344,6 +344,11 @@ def main() -> int:
     finally:
         if OUT.is_dir() and os.environ.get("GITHUB_ACTIONS") == "true":
             capture_stop.write_text("runtime finished\n")
+            if capture is not None and capture.poll() is None:
+                try:
+                    capture.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    pass
             stop(capture, "early_capture")
             stop(client, "client")
             stop(server, "server", graceful=True)

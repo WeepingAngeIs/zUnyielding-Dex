@@ -186,6 +186,7 @@ the following separated scopes:
 | `current/build/production/` | Original launcher/preparation/input/resource reports and bounded log snapshots, including the early-capture index. |
 | `current/build/production-provenance.json` | Exact public fixture inputs, substitutions, gaps, side placement and original early-provider configuration identity. |
 | `historical/run-46550701621/` | All 91 original files from the completed Run17 artifact, byte-for-byte, including its 45 images and original nested Run6/Run16 attributions. **Historical development-launcher evidence, not new production proof.** |
+| `attempts/run-46810199229/` | The failed first installed-release attempt: its 17 new payloads, four original early-window captures included, plus two unchanged source metadata files. The nested Run17 copy is not duplicated. |
 
 The early capture helper uses `XGetImage` on the game-owned window itself; it
 never captures the root display/desktop. It uses bounded original pixel dimensions
@@ -219,6 +220,57 @@ All 89 manifest payload sizes/hashes and both metadata files must match. The ZIP
 hash records the independent archive audit; an extracted-artifact download does
 not claim a new ZIP digest. The old source manifests are never rewritten to imply
 a new run, production entrypoint or test scope.
+
+### Retained failed installed-release attempt: Run18
+
+[Run 46810199229](https://github.com/WeepingAngeIs/zUnyielding-Dex/actions/runs/46810199229),
+verification commit `8ce7b9dddd736a0d035a45de2e7b18d5cd750f04`, successfully
+compiled the separate probe and prepared the public fixture and installed runtime.
+Its client exited after **24.293 seconds** with a Java module-resolution error:
+`minecraft` and `_1._21._1` both exported `net.minecraft.client`. The installed
+launch construction had included the vanilla client archive as an additional
+game module alongside NeoForge's actual production Minecraft module. This is a
+failed launcher attempt, not a passing product-runtime test.
+
+The exact product JAR had been staged and hashed, but this process did **not**
+reach the client probe's product class-origin checks, settled title, later loading
+overlay probe, Dex header/controls/model or dedicated-server join. Its original
+runtime report marks the attempt incomplete; the Actions runtime step failed.
+The log requested `drippy_early_window` and did not log a missing-provider fallback,
+but the actual provider-instance/code-origin probe was not reached. That remaining
+identity gap is not filled by the appearance of the early splash.
+
+Four original game-owned-window captures were completed and hash-verified:
+
+| Original capture | Actual observation | Elapsed from capture helper start |
+| --- | --- | --- |
+| `early-001.png` | Black initial native window, 1024 × 768. | 5.314 s |
+| `early-002.png` | Red Mojang Studios early splash and white loading indicator, 1024 × 768. | 10.455 s |
+| `early-003.png` | Same actual early splash at a later loading-indicator position. | 15.579 s |
+| `early-004.png` | Same actual early splash at another loading-indicator position. | 20.652 s |
+
+These are original early-bootstrap failure evidence. They do not show a settled
+FancyMenu title or Dex, and none is a screenshot of a headless check.
+
+The original [artifact 15570467253](https://github.com/WeepingAngeIs/zUnyielding-Dex/actions/runs/46810199229/artifacts/15570467253)
+is **9,262,470 bytes**, SHA-256
+`76483180a1fd7ba063fc997e836631f7e8be69c2af3df9c92fbb791eaf71bf3c`.
+The next consolidated artifact accepts its exact extracted download through
+`--previous-production build/previous-production-evidence`, verifies these source
+metadata pins and all 17 new payload hashes, and retains those 19 files under
+`attempts/run-46810199229/`:
+
+| Original metadata | Bytes | SHA-256 |
+| --- | --- | --- |
+| `EVIDENCE.json` | 164,778 | `b028d366eeccc2b8ba377921b374fceeaff942eec89bda277b48c1e1d62c3e53` |
+| `README.md` | 5,627 | `3b1e31c11490f072acce0923c66fc610d7cf349fad1e872fa26d73cc446ae878` |
+
+The source metadata is retained unchanged as `source-EVIDENCE.json` and
+`source-README.md`. It describes the original complete artifact, including a
+nested Run17 copy that is deliberately omitted from this subset. Run17 remains
+present once at the consolidated artifact's root historical path. Current capture
+annotations keep Run18's run, commit, hashes and failed scope; no old PNG is
+relabeled as a new retry result.
 
 ## Reading the result and simple follow-ups
 
