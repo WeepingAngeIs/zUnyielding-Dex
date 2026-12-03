@@ -29,11 +29,20 @@ GUI3 with native controls and a real dedicated TCP join. See the
 The prior header fix is retained; [cache recovery](docs/CACHE_RECOVERY_VERIFICATION.md)
 remains attributed to Run30/test.2 with byte-identical non-UI code in test.3.
 
-The [consolidated evidence artifact](https://github.com/WeepingAngeIs/zUnyielding-Dex/actions/runs/46956642067/artifacts/15645494384)
-contains 40 Run35 originals and 454 originals across the retained batch, including
-earlier passing and incomplete attempts with their original identities. Headless
-checks have separate logs/results and no screenshots. Exact live-pack parity is
-still limited by documented missing inputs. The
+[Run36](https://github.com/WeepingAngeIs/zUnyielding-Dex/actions/runs/47011241489)
+then passed the single uncovered [clean client restart cache check](docs/CACHE_RESTART_VERIFICATION.md)
+using that exact unchanged JAR: the restarted JVM displayed the same native
+Bulbasaur with an actual disk hit, three retained visible-page cache hits, zero
+new portrait renders and zero writes. Both client processes exited normally;
+the client directory and all three cache-file contents were retained unchanged.
+
+The [consolidated evidence artifact](https://github.com/WeepingAngeIs/zUnyielding-Dex/actions/runs/47011241489/artifacts/15676076112)
+contains 20 Run36 originals and 474 originals across the retained batch. All 875
+files from the previous Run35 artifact are preserved byte-for-byte, including
+earlier passing and incomplete attempts with their original identities. The
+visibility/header and corrupt-cache matrices were not repeated. Headless checks
+have separate logs/results and no screenshots. Exact live-pack parity is still
+limited by documented missing inputs. The
 [earlier development-launcher results](docs/RESULTS.md) and
 [verification method](docs/VERIFICATION.md) retain their narrower original scope;
 they are not relabeled as packaged-client or complete live-pack proof.
