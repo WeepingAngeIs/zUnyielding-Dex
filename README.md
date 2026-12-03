@@ -44,11 +44,20 @@ all restored every original ID/order. Native inputs and unchanged unrelated
 controls/progress were independently observed; four original filter frames were
 visually inspected. No product change was needed.
 
-The [consolidated evidence artifact](https://github.com/WeepingAngeIs/zUnyielding-Dex/actions/runs/47015714507/artifacts/15676452011)
-contains 15 Run37 originals and 489 originals across the retained batch. All 952
-files from the previous Run36 artifact are preserved byte-for-byte, including
+[Run38](https://github.com/WeepingAngeIs/zUnyielding-Dex/actions/runs/47031642234)
+passed the single uncovered [native Seen-to-Caught transition](docs/PROGRESS_FILTER_VERIFICATION.md)
+on that same unchanged JAR at compact GUI3. With explicit synthetic server-side
+journal setup, Seen showed Bulbasaur and Eevee; the native Caught click left only
+Eevee. All 1,109 species' native knowledge values stayed unchanged on client and
+server, and Close returned to the same TCP world. Two original target frames
+were visually inspected. This covers native filtering and sync with controlled
+fixture state, not catch mechanics or a private collection.
+
+The [consolidated evidence artifact](https://github.com/WeepingAngeIs/zUnyielding-Dex/actions/runs/47031642234/artifacts/15684536016)
+contains 13 Run38 originals and 502 originals across the retained batch. All 1,001
+files from the previous Run37 artifact are preserved byte-for-byte, including
 earlier passing and incomplete attempts with their original identities. The
-visibility/header, warm-restart and corrupt-cache matrices were not repeated. Headless checks
+visibility/header, warm-restart, search/type and corrupt-cache matrices were not repeated. Headless checks
 have separate logs/results and no screenshots. Exact live-pack parity is still
 limited by documented missing inputs. The
 [earlier development-launcher results](docs/RESULTS.md) and
