@@ -256,15 +256,30 @@ PRODUCTION_ATTEMPTS = (
      "capture_classification": "historical passing test.3 original seed/warm client frames",
      "capture_scope": "All20 Run36 originals retain their exact candidate/run/commit and phase. Two target frames show native Bulbasaur before shutdown and after restart; per-handle/cache counters and process receipts establish disk reuse, not screenshots alone. Headless exit/integrity/server checks have no screenshot. Run35 visibility/header and Run30/test.2 recovery remain separately attributed.",
      "provider_scope": "Run36 retained both exact Drippy artifacts/FancyMenu and verified actual provider identity and production class origins. No new early-window capture matrix was required for its single restart path."},
+    {"run": f"https://github.com/{REPOSITORY}/actions/runs/47015714507",
+     "commit": "1f1eb933731d2002be137f32a6bb6ae2c95e686f", "artifact_id": 15676452011,
+     "zip_sha256": "5f8bfb4cf676ef2ca2861a9b2ebcb8d13f592009fd2dd227c477507104fb9da7",
+     "metadata": {
+         "EVIDENCE.json": (1884733, "a0eb96c4b15619743b3434c42b1717652a7b4b5ba8ee2858843e593bf0360504"),
+         "README.md": (38710, "767de187a999bc6e68665d49cbdc739eeb71e6614849cd18732cc244b9873d72"),
+     },
+     "current_files": 47, "current_captures": 15, "total_files": 999,
+     "inherited_directories": ["attempts/run-46810199229", "attempts/run-46811191590", "attempts/run-46812604678", "attempts/run-46816056820", "attempts/run-46818320133", "attempts/run-46820798124", "attempts/run-46833114149", "attempts/run-46833848650", "attempts/run-46835880181", "attempts/run-46848288227", "attempts/run-46935269105", "attempts/run-46939213391", "attempts/run-46952518379", "attempts/run-46956642067", "attempts/run-47011241489"],
+     "runtime_outcome": "success",
+     "classification": "historical passing exact test.3 compact native search/type interaction",
+     "scope": "Run37 used the frozen Run31/test.3 JAR at1024x768 GUI3. Five native inputs produced1109->7 char matches->1 Charjabug with bug->99 bug matches after clearing Search->1109 baseline IDs/order after Type reset, then Close. Raw native progress and unrelated controls unchanged.113 client assertion records/69 distinct names and15 server checks passed; ordinary post-check client cleanup exited143, so Run36 remains the clean-restart proof.",
+     "capture_classification": "historical passing test.3 original compact search/type frames",
+     "capture_scope": "All15 Run37 originals retain their exact candidate/run/commit. Four filter frames show search, combined type, type-only and restored baseline; full IDs/order and native input outcomes are independent telemetry. No Seen-to-Caught native input was performed. Run35 header/visibility and Run36 warm-cache proofs remain unchanged.",
+     "provider_scope": "Run37 retained both exact Drippy artifacts/FancyMenu and verified production/provider origins. No new external early-window capture matrix was required for its one filter sequence."},
 )
 JAR = {"file": "unyielding-dex-0.1.0-test.3.jar", "bytes": 134401,
        "sha256": "00da2c3e83ea5e8c1fc58afb062a2b8310a52a9748eb5f254c965096ab75b9c6"}
 SOURCE_COMMIT = "390529eae6c8ff709577ae66232eef4343faead2"
 MAX_FILE_BYTES = 32 * 1024 * 1024
-# Run36 contains309.6MB of unchanged history. Preserve the complete batch
-# plus the single compact search/filter check within a fixed320MiB bound; per-file
-# limits and strict payload/privacy allowlists remain unchanged.
-MAX_TOTAL_BYTES = 320 * 1024 * 1024
+# Run37 contains327.9MB of audited history, leaving insufficient space under320MiB
+# for the new original run. Preserve it all within a fixed352MiB batch bound.
+# The32MiB per-file limit and strict payload/privacy allowlists stay unchanged.
+MAX_TOTAL_BYTES = 352 * 1024 * 1024
 SECRET_MARKERS = re.compile(rb"(?:github_pat_[A-Za-z0-9_]{30,}|gh[pousr]_[A-Za-z0-9]{30,}|-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----|Authorization:\s*Bearer\s+[^\s]{20,})", re.IGNORECASE)
 
 

@@ -1,6 +1,7 @@
 package dev.anya.unyieldingdex.productionprobe;
 
 import com.cobblemon.mod.common.api.pokemon.PokemonSpecies;
+import com.cobblemon.mod.common.client.CobblemonClient;
 import dev.anya.unyieldingdex.client.ClientData;
 import dev.anya.unyieldingdex.client.ClientRuntime;
 import dev.anya.unyieldingdex.client.DexScreen;
@@ -16,6 +17,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.function.Supplier;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.AbstractButton;
@@ -39,6 +41,11 @@ final class NativeDexInteractions {
     private final boolean worldProfile = ProductionProbe.worldVisibilityProfile();
     private final boolean resumeWorldProfile = ProductionProbe.worldVisibilityResumeProfile();
     private final boolean filterProfile = ProductionProbe.compactSearchFilterProfile();
+    private final boolean progressProfile = ProductionProbe.compactProgressFilterProfile();
+    private final Map<String, Object> journalReport = new LinkedHashMap<>();
+    private final List<Map<String, Object>> journalStates = new ArrayList<>();
+    private Map<String, String> journalBaseline;
+    private Map<String, Object> journalOtherControls;
     private final Map<String, Object> filterReport = new LinkedHashMap<>();
     private final List<Map<String, Object>> filterStates = new ArrayList<>();
     private List<String> filterBaseline, queryExpected, combinedExpected, bugExpected;
@@ -87,10 +94,17 @@ final class NativeDexInteractions {
             report.put("filter_results", filterReport);
             filterReport.put("states", filterStates);
         }
+        if (progressProfile) {
+            report.put("profile", "compact-progress-filter");
+            report.put("scope", "One ordinary native Seen-to-Caught transition after explicit server-side synthetic journal setup: Bulbasaur SEEN, Eevee OWNED, Vulpix UNREGISTERED. Native All-to-Seen click is setup, then Caught and Close. No search/type, warm-cache, header or visibility matrix repeated.");
+            report.put("probe_gui_scale_mutations", 0); report.put("probe_window_resizes", 0);
+            report.put("progress_results", journalReport); journalReport.put("states", journalStates);
+        }
         evidence.report.put("native_ui_interactions", report);
     }
 
     boolean poll(Minecraft minecraft) throws Exception {
+        if (progressProfile) return pollProgressFilter(minecraft);
         if (filterProfile) return pollSearchFilter(minecraft);
         if (worldProfile) return pollWorldVisibility(minecraft);
         if (coldProfile) return pollColdProfile(minecraft);
@@ -572,7 +586,136 @@ final class NativeDexInteractions {
         return values.stream().map(NativeMatch::id).toList();
     }
 
-    private String phase() { return filterProfile ? "compact-search-filter" : coldProfile ? "cold-gui3" : scaleIndex == 0 ? "gui2" : "compact-gui3"; }
+    private boolean pollProgressFilter(Minecraft minecraft) throws Exception {
+        report.put("current_phase", "compact-progress-filter"); report.put("step", step);
+        if (step == 4) {
+            var verified = evidence.readSignal("production-journal-verified.json");
+            if (verified == null) { requireJournalServerNotFailed(); return false; }
+            evidence.require("progress-final-server-confirmation", verified.get("passed").getAsBoolean()
+                && verified.get("all_native_species_records_unchanged").getAsBoolean()
+                && verified.get("product_sha256").getAsString().equals(ProductionProbe.PRODUCT_SHA)
+                && verified.get("run_id").getAsString().equals(System.getenv("GITHUB_RUN_ID"))
+                && verified.get("commit").getAsString().equals(System.getenv("GITHUB_SHA")), verified);
+            journalReport.put("server_final", verified); journalReport.put("status", "passed");
+            report.put("status", "passed"); report.put("completed_native_inputs", actions.size());
+            evidence.write("production-progress-filter.json", journalReport);
+            return true;
+        }
+        if (step == 3 && pendingId > 0) {
+            if (!input(minecraft, "close", "click", () -> target(button(screen(minecraft), "Close")), "", 0, false)) return false;
+            evidence.require("progress-native-close-same-world", minecraft.screen == null && minecraft.level == visibilityLevel
+                && minecraft.getConnection() == visibilityConnection, "Native Close returned to the same TCP world");
+            evidence.require("progress-exact-native-input-count", actions.size() == 3, actions.size());
+            evidence.require("progress-client-journal-unchanged-after-close", nativeClientJournal().equals(journalBaseline),
+                "Raw native client manager values unchanged for every loaded species");
+            evidence.write("production-journal-client-complete.json", Map.of("schema", 1, "passed", true,
+                "run_id", System.getenv("GITHUB_RUN_ID"), "commit", System.getenv("GITHUB_SHA"),
+                "product_sha256", ProductionProbe.PRODUCT_SHA, "native_input_count", actions.size(),
+                "scope", "Native Seen and Caught outcomes and Close complete; awaiting independent server journal comparison"));
+            advance(); return false;
+        }
+        DexScreen screen = screen(minecraft);
+        switch (step) {
+            case 0 -> {
+                var seed = evidence.readSignal("production-journal-seed.json");
+                if (seed == null) { requireJournalServerNotFailed(); return false; }
+                if (!ClientProgress.isSynchronized()) return false;
+                Map<String, String> nativeState = nativeClientJournal();
+                if (!"SEEN".equals(nativeState.get("cobblemon:bulbasaur"))
+                    || !"OWNED".equals(nativeState.get("cobblemon:eevee"))) return false;
+                if (integer(screen, "seenCount") != 2 || integer(screen, "caughtCount") != 1) return false;
+                evidence.require("progress-seed-matches-current-fixture", seed.get("passed").getAsBoolean()
+                    && seed.get("synthetic_fixture").getAsBoolean()
+                    && seed.get("product_sha256").getAsString().equals(ProductionProbe.PRODUCT_SHA)
+                    && seed.get("run_id").getAsString().equals(System.getenv("GITHUB_RUN_ID"))
+                    && seed.get("commit").getAsString().equals(System.getenv("GITHUB_SHA")), seed);
+                evidence.require("progress-actual-compact-canvas", minecraft.options.guiScale().get() == 3
+                    && minecraft.getWindow().getGuiScale() == 3 && screen.width >= 320 && screen.width <= 360
+                    && screen.height >= 240 && screen.height <= 256, window(minecraft));
+                evidence.require("progress-raw-native-journal-synced", nativeState.size() >= 1000
+                    && nativeState.entrySet().stream().allMatch(entry -> entry.getValue().equals(
+                        entry.getKey().equals("cobblemon:bulbasaur") ? "SEEN"
+                        : entry.getKey().equals("cobblemon:eevee") ? "OWNED" : "UNREGISTERED")),
+                    "Actual raw Cobblemon client manager received exactly the two server-seeded knowledge records; Vulpix and all other species remain unregistered");
+                evidence.require("progress-native-all-start", integer(screen, "progressIndex") == 0
+                    && button(screen, "All") != null && search(screen).getValue().isEmpty()
+                    && integer(screen, "typeIndex") == 0 && field(screen, "biomeValue").equals(""),
+                    "Fresh All filter and empty search/biome with Type all; no setup callback or control setters");
+                journalBaseline = nativeState; journalOtherControls = journalOtherControls(screen);
+                visibilityLevel = minecraft.level; visibilityConnection = minecraft.getConnection();
+                journalReport.put("schema", 1); journalReport.put("synthetic_fixture", true);
+                journalReport.put("run_id", System.getenv("GITHUB_RUN_ID")); journalReport.put("commit", System.getenv("GITHUB_SHA"));
+                journalReport.put("product_sha256", ProductionProbe.PRODUCT_SHA); journalReport.put("window", window(minecraft));
+                journalReport.put("server_seed", seed);
+                journalReport.put("raw_native_fixture_states", Map.of("bulbasaur", nativeState.get("cobblemon:bulbasaur"),
+                    "eevee", nativeState.get("cobblemon:eevee"), "vulpix", nativeState.get("cobblemon:vulpix")));
+                journalReport.put("loaded_species_count", nativeState.size());
+                journalReport.put("scope", "Synthetic native journal setup only; UI uses ordinary real mouse input and actual native sync. No private collection or capture-mechanics claim.");
+                advance();
+            }
+            case 1 -> {
+                if (!input(minecraft, "show-seen", "click", () -> target(button(screen, "All")), "", 0, false)) return false;
+                observeProgress(minecraft, "seen", 1, "Seen", List.of("cobblemon:bulbasaur", "cobblemon:eevee"));
+                if (!capture.take("progress-compact-seen", "Controlled synthetic native journal: real compact Seen click shows Bulbasaur SEEN and Eevee OWNED; unseen Vulpix is excluded. Actual server sync, original in-game framebuffer.")) return false;
+                advance();
+            }
+            case 2 -> {
+                if (!input(minecraft, "seen-to-caught", "click", () -> target(button(screen, "Seen")), "", 0, false)) return false;
+                observeProgress(minecraft, "caught", 2, "Caught", List.of("cobblemon:eevee"));
+                if (!capture.take("progress-compact-caught", "Real native Seen-to-Caught click on exact test.3 leaves only Eevee OWNED from the controlled synthetic journal; seen-only Bulbasaur and unseen Vulpix are excluded. No catching mechanic or private collection is represented.")) return false;
+                advance();
+            }
+            case 3 -> input(minecraft, "close", "click", () -> target(button(screen, "Close")), "", 0, false);
+            default -> throw new IllegalStateException("Unknown compact progress step " + step);
+        }
+        return false;
+    }
+
+    private void observeProgress(Minecraft minecraft, String name, int index, String label, List<String> expected) throws IOException {
+        DexScreen screen = screen(minecraft);
+        var actual = filteredIds(screen);
+        var visible = rows(screen).stream().map(row -> ((DexData.SpeciesEntry) field(row, "entry")).id()).toList();
+        var state = new LinkedHashMap<String, Object>();
+        state.put("stage", name); state.put("progress_index", integer(screen, "progressIndex")); state.put("label", label);
+        state.put("actual_ids", actual); state.put("expected_ids", expected); state.put("visible_ids", visible);
+        state.put("row_labels", rowNames(screen)); state.put("selected_id", selected(screen) == null ? "none" : selected(screen).id());
+        state.put("seen_count", integer(screen, "seenCount")); state.put("caught_count", integer(screen, "caughtCount"));
+        state.put("other_controls", journalOtherControls(screen)); state.put("native_journal_unchanged", nativeClientJournal().equals(journalBaseline));
+        state.put("progress_button", target(button(screen, label)));
+        journalStates.removeIf(value -> name.equals(value.get("stage"))); journalStates.add(state);
+        evidence.require("progress-" + name + "-exact-native-results", integer(screen, "progressIndex") == index
+            && actual.equals(expected) && visible.equals(expected) && integer(screen, "page") == 0
+            && selected(screen) != null && expected.contains(selected(screen).id()), state);
+        evidence.require("progress-" + name + "-journal-and-other-controls-unchanged",
+            Boolean.TRUE.equals(state.get("native_journal_unchanged")) && journalOtherControls(screen).equals(journalOtherControls)
+            && integer(screen, "seenCount") == 2 && integer(screen, "caughtCount") == 1,
+            "Filter changes only the view; native journal, global totals and unrelated controls remain unchanged");
+        evidence.write("production-progress-filter.json", journalReport);
+    }
+
+    private void requireJournalServerNotFailed() throws IOException {
+        var server = evidence.readSignal("production-server.json");
+        if (server != null && server.has("status") && server.get("status").getAsString().equals("failed"))
+            throw new IllegalStateException("The synthetic native journal server check failed; no client substitution attempted");
+    }
+
+    private static Map<String, Object> journalOtherControls(DexScreen screen) {
+        Map<String, Object> state = new LinkedHashMap<>(filterUnrelated(screen));
+        state.remove("progress_index"); state.put("type_index", integer(screen, "typeIndex"));
+        state.put("search", search(screen).getValue());
+        return state;
+    }
+
+    private static Map<String, String> nativeClientJournal() {
+        var manager = CobblemonClient.INSTANCE.getClientPokedexData();
+        Map<String, String> values = new TreeMap<>();
+        for (var species : PokemonSpecies.getSpecies()) {
+            var id = species.getResourceIdentifier(); values.put(id.toString(), manager.getHighestKnowledgeForSpecies(id).name());
+        }
+        return values;
+    }
+
+    private String phase() { return progressProfile ? "compact-progress-filter" : filterProfile ? "compact-search-filter" : coldProfile ? "cold-gui3" : scaleIndex == 0 ? "gui2" : "compact-gui3"; }
 
     private boolean input(Minecraft minecraft, String name, String operation, Supplier<Map<String, Object>> target,
                           String text, int wheel, boolean shift) throws IOException {

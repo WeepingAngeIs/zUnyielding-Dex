@@ -43,7 +43,12 @@ public final class ProductionProbe {
     }
 
     public static boolean nativeKeyObservationProfile() {
-        return cacheRecoveryProfile() || worldVisibilityProfile() || warmCacheRestartProfile() || compactSearchFilterProfile();
+        return cacheRecoveryProfile() || worldVisibilityProfile() || warmCacheRestartProfile()
+            || compactSearchFilterProfile() || compactProgressFilterProfile();
+    }
+
+    public static boolean compactProgressFilterProfile() {
+        return "compact-progress-filter".equals(System.getProperty(PREFIX + "profile", "native-ui"));
     }
 
     public static boolean compactSearchFilterProfile() {

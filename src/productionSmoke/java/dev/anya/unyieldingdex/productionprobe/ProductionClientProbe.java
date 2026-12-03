@@ -196,7 +196,16 @@ public final class ProductionClientProbe {
     private static void initialize(Minecraft minecraft) throws Exception {
         evidence.runtimeIdentity();
         String profile = System.getProperty(ProductionProbe.PREFIX + "profile", "native-ui");
-        evidence.require("recognized-production-profile", Set.of("native-ui", "cold-gui3", "cache-recovery", "world-visibility", "world-visibility-resume", "warm-cache-restart", "compact-search-filter").contains(profile), profile);
+        evidence.require("recognized-production-profile", Set.of("native-ui", "cold-gui3", "cache-recovery", "world-visibility", "world-visibility-resume", "warm-cache-restart", "compact-search-filter", "compact-progress-filter").contains(profile), profile);
+        if (ProductionProbe.compactProgressFilterProfile()) {
+            coverage.put("controls", "Pending one native compact Seen-to-Caught filter transition with controlled synthetic native journal state; All-to-Seen is setup, then Caught and Close.");
+            coverage.put("journal_fixture", "Explicit synthetic server records only: Bulbasaur SEEN, Eevee OWNED, Vulpix UNREGISTERED. Native sync and unchanged server/client journal required; no private collection or capture-mechanics claim.");
+            coverage.put("model", "No new model/cache acceptance check; existing exact test.3 evidence retained.");
+            coverage.put("cache_matrix", "Not repeated; retain Run36 exact test.3 warm-cache and earlier scoped recovery proofs.");
+            coverage.put("header_occlusion", "Not repeated; retain exact test.3 Run35 header/visibility originals.");
+            coverage.put("search_filter", "Not repeated; retain exact test.3 Run37 native search/type originals.");
+            coverage.put("scrolling", "Not repeated.");
+        }
         if (ProductionProbe.compactSearchFilterProfile()) {
             coverage.put("controls", "Pending only one combined native compact search/type filter sequence and clearing back to the independently observed baseline.");
             coverage.put("model", "No new model/cache acceptance check; retain exact test.3 Run35/Run36 originals.");
@@ -563,6 +572,12 @@ public final class ProductionClientProbe {
             return;
         }
         if (!nativeUi.poll(minecraft)) return;
+        if (ProductionProbe.compactProgressFilterProfile()) {
+            coverage.put("progress_filter", "Real native All-to-Seen setup displayed Bulbasaur and Eevee, then ordinary Seen-to-Caught displayed only Eevee. Raw native client journal and independent final server journal stayed unchanged; synthetic fixture scope retained.");
+            coverage.put("controls", "Exactly three actual focus/pointer-verified native clicks: Seen, Caught and Close. No search/type, callback, product-field write, warm-cache or header rerun.");
+            enter(Stage.FINISH);
+            return;
+        }
         if (ProductionProbe.compactSearchFilterProfile()) {
             coverage.put("search_filter", "Native char search, click Type bug, clear Search with Ctrl+A/Backspace, Shift-click Type all, and Close. Full observed ID lists/order match an independent loaded Cobblemon registry oracle; unrelated controls/native progress unchanged.");
             coverage.put("controls", "Exactly five focus/pointer-verified native actions on the existing compact UI, with no product callbacks or field writes.");
@@ -609,7 +624,9 @@ public final class ProductionClientProbe {
             evidence.require("restart-matching-server-login-sequence", server.has("login_sequence")
                 && server.get("login_sequence").getAsInt() == expected, server);
         }
-        evidence.report.put("gui_scope", ProductionProbe.compactSearchFilterProfile()
+        evidence.report.put("gui_scope", ProductionProbe.compactProgressFilterProfile()
+            ? "Saved GUI3 and one compact native Seen-to-Caught filter transition using explicitly synthetic native journal records. No resize, header, visibility, search/type or cache matrix repeated; actual dimensions attached to original frames."
+            : ProductionProbe.compactSearchFilterProfile()
             ? "Saved GUI3, actual compact canvas observed without probe resize or scale mutation. Only combined native search/type filter and baseline restoration; not a repeated size/header/visibility matrix or an Anya settings claim."
             : ProductionProbe.warmCacheRestartProfile()
             ? "Same saved GUI3 in both client JVMs; no resize, resource reload, fault or repeated world-visibility/header matrix. Native entry/model and Close only. Not an Anya settings claim."
@@ -625,7 +642,7 @@ public final class ProductionClientProbe {
         evidence.report.put("functional_checks_passed", !evidence.checks.isEmpty()
             && evidence.checks.stream().allMatch(check -> Boolean.TRUE.equals(check.get("passed"))));
         boolean requiredLoadingGap = laterLoaderCaptures == 0 && !ProductionProbe.warmCacheRestartProfile()
-            && !ProductionProbe.compactSearchFilterProfile();
+            && !ProductionProbe.compactSearchFilterProfile() && !ProductionProbe.compactProgressFilterProfile();
         if (requiredLoadingGap) {
             coverage.put("later_loading", "incomplete: no original later-loading overlay capture completed; functional joined-server/Dex checks remain recorded");
             evidence.report.put("visual_coverage_gap", "The required later-loading overlay was not captured. A comprehensive production verification pass is not asserted.");
@@ -634,6 +651,8 @@ public final class ProductionClientProbe {
             coverage.put("later_loading", "No new loading-overlay proof required by the single cache-restart check; exact Run35 loading originals are retained separately.");
         if (laterLoaderCaptures == 0 && ProductionProbe.compactSearchFilterProfile())
             coverage.put("later_loading", "No new loading-overlay proof required by the single compact search/filter check; existing exact evidence is retained.");
+        if (laterLoaderCaptures == 0 && ProductionProbe.compactProgressFilterProfile())
+            coverage.put("later_loading", "No new loading-overlay proof required by the single native progress-filter transition; existing exact evidence retained.");
         evidence.complete(requiredLoadingGap ? "production-entry-flow-complete-visual-coverage-incomplete"
             : "production-entry-flow-complete", requiredLoadingGap);
         stage = Stage.DONE;
