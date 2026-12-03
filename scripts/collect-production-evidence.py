@@ -226,6 +226,21 @@ PRODUCTION_ATTEMPTS = (
      "capture_classification": "historical test.3 GUI2 roster and stop originals with actual world visibility; compact scope incomplete",
      "capture_scope": "All37 original Run34 frames retain their exact candidate/run/commit. The GUI2 roster visibly preserves the world around and through local panels with the header below FancyMenu. The stop image visibly contains Bulbasaur search/model but remains a timeout capture, not an automated model/compact pass. Four GUI2 native controls have separate passing state assertions. The15 passing dedicated-server checks are headless with no screenshot.",
      "provider_scope": "Run34 independently verified actual drippy_early_window and exact early JAR, both Drippy artifacts/FancyMenu, frozen test.3 class origins, production entrypoints and actual dedicated TCP join."},
+    {"run": f"https://github.com/{REPOSITORY}/actions/runs/46956642067",
+     "commit": "629139b4cca26bbc0d60f5fadbb4ca2454a679c2", "artifact_id": 15645494384,
+     "zip_sha256": "654b91060a9392dfabfad5f559725a733483ea537ca0b7224d94273ef9c23054",
+     "metadata": {
+         "EVIDENCE.json": (1687555, "e67dc012dd4b49205c229316f661a9fc4b67750321d19efd5ca4604805d893bf"),
+         "README.md": (42223, "9d2b37cc54ced14350b24352c9dfeffd6773970d7803f0a4a3fba2521f91b934"),
+     },
+     "current_files": 73, "current_captures": 40, "total_files": 873,
+     "inherited_directories": ["attempts/run-46810199229", "attempts/run-46811191590", "attempts/run-46812604678", "attempts/run-46816056820", "attempts/run-46818320133", "attempts/run-46820798124", "attempts/run-46833114149", "attempts/run-46833848650", "attempts/run-46835880181", "attempts/run-46848288227", "attempts/run-46935269105", "attempts/run-46939213391", "attempts/run-46952518379"],
+     "runtime_outcome": "success",
+     "classification": "historical passing exact test.3 native world visibility and preserved header",
+     "scope": "Run35 reused Run34's four passed GUI2 actions and finished nine native inputs on the same Run31/test.3 JAR. Normal and compact models, compact roster/detail scrolling and native Close to the same ticking TCP world passed.196 client assertion records cover72 distinct checks;15 server checks passed. No client restart or direct warm disk reuse was tested here.",
+     "capture_classification": "historical passing test.3 original normal/compact world visibility",
+     "capture_scope": "All40 original Run35 captures retain their exact JAR, run and commit. World pixels are visible around and through local panels, the header stays below FancyMenu, and native compact detail scrolling/Close have independent state observations. Compact is a synthetic in-session resize; underlying HUD/chat can show through panels. Headless server/archive checks have no screenshot. This is not cache-restart or full-pack parity evidence.",
+     "provider_scope": "Run35 independently verified actual drippy_early_window and its exact early JAR, both Drippy artifacts/FancyMenu, frozen test.3 class origins, production entrypoints and actual TCP join."},
 )
 JAR = {"file": "unyielding-dex-0.1.0-test.3.jar", "bytes": 134401,
        "sha256": "00da2c3e83ea5e8c1fc58afb062a2b8310a52a9748eb5f254c965096ab75b9c6"}
@@ -491,35 +506,37 @@ def main():
                 errors.append("Current launcher output rejected (" + relative.as_posix() + "): " + str(error))
 
     runtime = destination / "runtime"
-    for source in sorted(runtime.glob("production-*.json")):
-        try:
-            payload = read_payload(source, runtime)
-            report = json.loads(payload)
-            relative = Path("runtime") / source.name
-            save(payload, relative, origin_run=run_url, origin_commit=commit)
-            observations[relative.as_posix()] = report
-            for entry in report.get("captures", []):
-                name = entry.get("filename", entry.get("file"))
-                image_relative = safe_relative(name)
-                if len(image_relative.parts) != 1 or not re.fullmatch(r"production-[A-Za-z0-9._-]+\.png", name):
-                    raise ValueError("Probe capture path is outside its strict allowlist")
-                image_payload = read_payload(runtime / image_relative, runtime)
-                png = check_png(image_payload)
-                record = save(image_payload, Path("runtime") / image_relative,
-                              origin_run=run_url, origin_commit=commit)
-                if any(entry.get(key, record[key]) != record[key] for key in ("bytes", "sha256")):
-                    raise ValueError("Probe capture digest differs from its report")
-                capture = {**entry, **record, **png, "run": run_url, "commit": commit,
-                    "scenario": entry.get("scenario", "Actual client framebuffer; scenario not reported"),
-                    "original_in_game_capture": True, "reused": False,
-                    "classification": "current production-attempt client framebuffer; actual reached state is in its report",
-                    "capture_method": "Minecraft framebuffer saved by the separate CI probe without modifying the product JAR",
-                    "report": relative.as_posix(), "exact_test_jar": JAR,
-                    "scope": entry.get("scope", "Hosted production packaged-JAR attempt with the public derived fixture; not Anya's installation or confirmed GUI setting")}
-                if not any(item["file"] == capture["file"] for item in captures):
-                    captures.append(capture)
-        except Exception as error:
-            errors.append("Current probe output incomplete (" + source.name + "): " + str(error))
+    for phase in ("", "restart-seed"):
+        phase_root = runtime / phase
+        for source in sorted(phase_root.glob("production-*.json")):
+            try:
+                payload = read_payload(source, phase_root)
+                report = json.loads(payload)
+                relative = Path("runtime") / phase / source.name
+                save(payload, relative, origin_run=run_url, origin_commit=commit)
+                observations[relative.as_posix()] = report
+                for entry in report.get("captures", []):
+                    name = entry.get("filename", entry.get("file"))
+                    image_relative = safe_relative(name)
+                    if len(image_relative.parts) != 1 or not re.fullmatch(r"production-[A-Za-z0-9._-]+\.png", name):
+                        raise ValueError("Probe capture path is outside its strict allowlist")
+                    image_payload = read_payload(phase_root / image_relative, phase_root)
+                    png = check_png(image_payload)
+                    record = save(image_payload, Path("runtime") / phase / image_relative,
+                                  origin_run=run_url, origin_commit=commit)
+                    if any(entry.get(key, record[key]) != record[key] for key in ("bytes", "sha256")):
+                        raise ValueError("Probe capture digest differs from its report")
+                    capture = {**entry, **record, **png, "run": run_url, "commit": commit,
+                        "scenario": entry.get("scenario", "Actual client framebuffer; scenario not reported"),
+                        "original_in_game_capture": True, "reused": False,
+                        "classification": "current production-attempt client framebuffer; actual reached state is in its report",
+                        "capture_method": "Minecraft framebuffer saved by the separate CI probe without modifying the product JAR",
+                        "report": relative.as_posix(), "exact_test_jar": JAR,
+                        "scope": entry.get("scope", "Hosted production packaged-JAR attempt with the public derived fixture; not Anya's installation or confirmed GUI setting")}
+                    if not any(item["file"] == capture["file"] for item in captures):
+                        captures.append(capture)
+            except Exception as error:
+                errors.append("Current probe output incomplete (" + source.name + "): " + str(error))
 
     early_report = observations.get("build/production/early-captures.json", {})
     early = destination / "early"
@@ -545,7 +562,8 @@ def main():
 
     current = [capture for capture in captures if not capture.get("reused")]
     report_scopes = {}
-    for name in ("runtime/production-client.json", "runtime/production-server.json"):
+    for name in ("runtime/production-client.json", "runtime/production-server.json",
+                 "runtime/restart-seed/production-client.json", "runtime/restart-seed/production-server.json"):
         report = observations.get(name)
         if isinstance(report, dict):
             checks = report.get("checks", [])
@@ -591,7 +609,8 @@ def main():
         "historical": reused, "retained_attempts": retained_attempts, "collection_errors": errors,
         "headless_evidence": "Dedicated server/bootstrap checks and build checks have logs/results and no screenshot. Client/early-window images are visual evidence only for their own run, time and reached scenario; they do not prove headless checks.",
         "joined_server_scope": "A passed real remote connection to the disposable matched server must be reported separately. Title-only, loading-only, integrated-world, API simulation or socket readiness are not joined-server proof. Exact original-pack parity remains unavailable where the pinned companion/EMIAccelerator inputs are missing.",
-        "reused_work": "Do not rerun the already completed portrait-cache/restart/reload/coexistence matrix to manufacture production coverage. Historical images retain their original run/commit and development-launcher scope.",
+        "reused_work": "Earlier cache/reload/coexistence and world-visibility matrices remain unchanged with original candidate/run/scope. A new exact packaged warm-cache restart, when selected, is one separately attributed seed/warm JVM path; see its current receipts rather than treating historical development-launcher evidence as a current pass.",
+        "cache_restart_scope": observations.get("build/production/runtime.json", {}).get("scope", "See current reports"),
         "privacy": "Allowlisted original game-window/framebuffer PNGs and JSON/log evidence only. No user account data, actual player records, worlds, resource archives, downloaded dependencies, raw artwork, config copies or credentials are included.",
         "log_snapshot_policy": "Each collected log is a byte-for-byte snapshot read once; its recorded size/hash describes that copied snapshot, which may be a prefix if a process flushes later.",
         "captures": captures, "files": files,
@@ -603,7 +622,7 @@ def main():
         manifest["exact_test_jar"]["identity_scope"], "", manifest["fixture_scope"], "",
         "## What this run actually reached", "",
         f"Probe compilation: **{manifest['probe_compile_outcome']}**. Public pack preparation: **{manifest['pack_prepare_outcome']}**. Installed runtime preparation: **{manifest['prepare_outcome']}**. Hosted memory preparation: **{manifest['memory_prepare_outcome']}**. Runtime step: **{manifest['runtime_outcome']}**.", "",
-        "Read the original `runtime/production-client.json`, `runtime/production-server.json` and `current/build/production/` reports for actual observations and failed/incomplete checks. Artifact collection by itself is not a passing test.", "",
+        "For a restart profile, `runtime/restart-seed/` retains the first JVM originals and `runtime/production-cache-restart-clean-exit.json` records its independently observed normal exit. Read the original `runtime/production-client.json`, `runtime/production-server.json` and `current/build/production/` reports for actual observations and failed/incomplete checks. Artifact collection by itself is not a passing test.", "",
         manifest["runtime_loading_required"], "", manifest["baseline_required"], "",
         "## Original captures from this run", "",
         "| Original PNG | Scenario | Capture path | Run / commit |", "| --- | --- | --- | --- |"]

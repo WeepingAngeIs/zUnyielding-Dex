@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Bounded cold installed-release client, then matching localhost server join.
 
-No Gradle game target, production-property override, synthetic Dex screen, warm
-cache suite or user instance is involved. Missing coverage remains incomplete.
+No Gradle game target, production-property override, synthetic Dex screen or user
+instance is involved. A focused restart profile retains the exact same client data.
 """
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ import json
 import os
 from pathlib import Path
 import signal
+import shutil
 import socket
 import subprocess
 import sys
@@ -104,6 +105,10 @@ def stop(process, label, graceful=False):
     if process is None:
         return
     record = {"label": label}
+    if process.poll() is not None:
+        record.update(exit_code=process.returncode, already_exited=True, termination_signal_sent=False)
+        CLEANUP.append(record)
+        return
     if graceful and process.poll() is None and process.stdin:
         try:
             process.stdin.write("stop\n")
@@ -129,10 +134,11 @@ def stop(process, label, graceful=False):
     CLEANUP.append(record)
 
 
-def properties(side, profile):
+def properties(side, profile, phase="seed"):
     game = CLIENT if side == "client" else SERVER
     return ["-Dunyieldingdex.productionProbe=true", "-Dunyieldingdex.productionProbe.side=" + side,
             "-Dunyieldingdex.productionProbe.profile=" + profile,
+            "-Dunyieldingdex.productionProbe.restartPhase=" + phase,
             "-Dunyieldingdex.productionProbe.evidence=" + str(EVIDENCE),
             "-Dunyieldingdex.productionProbe.productJar=" + str(game / "mods" / PRODUCT_FILE),
             "-Dunyieldingdex.productionProbe.provenance=" + str(ROOT / "build/production-provenance.json")]
@@ -247,15 +253,206 @@ def observe_early_captures(report, process, client_pid):
     }
 
 
+def complete_client_flow(client, server, report, profile, tag=""):
+    report["matching_remote_join"] = "server_ready_verifying_native_focus"
+    focus_once(client, "production-server.json", "production-client-before-connect-focus.json",
+               tag + "before-connect", report)
+    report["matching_remote_join"] = "server_ready_waiting_native_join"
+    atomic_json(OUT / "runtime.json", report)
+    late_focus_attempted = False
+    def recover_confirmed_join_pause():
+        nonlocal late_focus_attempted
+        if late_focus_attempted:
+            return
+        request = load(EVIDENCE / "production-client-join-focus-ready.json")
+        if request is None:
+            return
+        if (request.get("status") != "ready" or request.get("passed") is not True
+                or request.get("product_sha256") != PRODUCT_SHA
+                or request.get("joined_actual_tcp") is not True
+                or request.get("origins_server_confirmed") is not True
+                or request.get("screen") != "net.minecraft.client.gui.screens.PauseScreen"
+                or not all(isinstance(request.get(key), bool) for key in ("minecraft_window_active", "glfw_focused"))
+                or not any(request.get(key) is False for key in ("minecraft_window_active", "glfw_focused"))):
+            raise RuntimeError("Unreviewed late-focus request; no native focus attempt made")
+        late_focus_attempted = True
+        focus_once(client, "production-client-join-focus-ready.json", "production-client-join-focus.json",
+                   tag + "confirmed-joined-pause", report)
+    entry = wait_until(lambda: load(EVIDENCE / "production-client-entry-ready.json") or report_final(),
+                       240, "native_remote_join", [("client", client), ("server", server)],
+                       on_poll=recover_confirmed_join_pause)
+    if entry.get("status") != "ready":
+        raise RuntimeError("Native joined entry did not become ready: " + entry.get("status", "unknown"))
+    report["matching_remote_join"] = "joined_probe_entry_ready"
+    input_result = subprocess.run([sys.executable, str(ROOT / "scripts/production-native-input.py"),
+        "--pid", str(client.pid), "--ready", str(EVIDENCE / "production-client-entry-ready.json"),
+        "--ack", str(EVIDENCE / "production-client-entry-input.json")], cwd=ROOT,
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=30, check=False)
+    (OUT / (tag + "native-input-helper.log")).write_text(input_result.stdout)
+    report["native_dex_entry"] = "input_sent" if input_result.returncode == 0 else "input_failed"
+    if input_result.returncode:
+        raise RuntimeError("Native XTest key input failed; no Dex entry was fabricated")
+    last_ui_request = 0
+    native_actions = report.setdefault(tag + "native_ui_actions", [])
+    def dispatch_native_ui():
+        nonlocal last_ui_request
+        request_path = EVIDENCE / "production-client-ui-request.json"
+        request = load(request_path)
+        if not request or request.get("request_id", 0) == last_ui_request:
+            return
+        number = request.get("request_id")
+        if (number != last_ui_request + 1 or not 1 <= number <= 80
+                or request.get("pid") != client.pid or request.get("product_sha256") != PRODUCT_SHA
+                or request.get("commit") != os.environ.get("GITHUB_SHA")
+                or str(request.get("run_id")) != os.environ.get("GITHUB_RUN_ID")):
+            raise RuntimeError("Unreviewed or out-of-order native UI request")
+        last_ui_request = number  # Never replay a partially sent action.
+        request_digest = hashlib.sha256(request_path.read_bytes()).hexdigest()
+        result = subprocess.run([sys.executable, str(ROOT / "scripts/production-ui-input.py"),
+            "--pid", str(client.pid), "--request", str(request_path),
+            "--ack", str(EVIDENCE / "production-client-ui-input.json")], cwd=ROOT,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+            timeout=min(20, max(1, DEADLINE - time.monotonic())), check=False)
+        with (OUT / (tag + "native-ui-input-helper.log")).open("a") as output:
+            output.write(result.stdout)
+        acknowledgment = load(EVIDENCE / "production-client-ui-input.json") or {}
+        native_actions.append({"request_id": number, "name": request.get("name"),
+            "request_sha256": request_digest, "helper_exit_code": result.returncode,
+            "acknowledgment": acknowledgment})
+        atomic_json(OUT / "runtime.json", report)
+        if (result.returncode or acknowledgment.get("request_id") != number
+                or acknowledgment.get("request_sha256") != request_digest
+                or acknowledgment.get("events_sent") is not True):
+            raise RuntimeError("Actual native UI input failed; no callback substitute used")
+    final = wait_until(report_final, 540 if profile == "cache-recovery" else 300, "joined_dex_visual_probe", [("client", client), ("server", server)],
+                       on_poll=dispatch_native_ui)
+    report["client_probe_status"] = final.get("status")
+    report["status"] = "passed" if final.get("status") == "passed" else final.get("status", "incomplete")
+    report["native_dex_entry"] = "probe_observed" if final.get("status") == "passed" else "see_scoped_probe_result"
+    return final
+
+
+def cache_inventory():
+    directory = CLIENT / "cache/unyieldingdex/v1"
+    for parent in [directory, *directory.parents]:
+        if parent.is_symlink():
+            raise RuntimeError("Symlinked owned cache ancestor")
+    result = {}
+    for path in sorted(directory.glob("*.udx")):
+        if (not path.is_file() or path.is_symlink() or len(result) >= 64
+                or len(path.stem) != 64 or any(c not in "0123456789abcdef" for c in path.stem)
+                or path.stat().st_size > 1048660):
+            raise RuntimeError("Unexpected bounded cache inventory")
+        data = path.read_bytes()
+        result[path.name] = {"bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+    return result
+
+
+def clean_client_exit(client, phase):
+    remaining = min(60, max(1, DEADLINE - time.monotonic()))
+    try:
+        code = client.wait(timeout=remaining)
+    except subprocess.TimeoutExpired as failure:
+        raise RuntimeError("Normal Minecraft shutdown did not complete; no clean restart claimed") from failure
+    if code != 0:
+        raise RuntimeError("Client normal shutdown returned nonzero: " + str(code))
+    return {"phase": phase, "pid": client.pid, "exit_code": code, "normal_exit_observed": True,
+            "termination_signal_sent": False,
+            "shutdown_path": "Minecraft.stop() after actual native Dex Close; external process wait observed exit0"}
+
+
+def restart_client(seed_client, server, report, launch, profile):
+    if report.get("status") != "passed":
+        raise RuntimeError("Warm phase requires a fully passed seed phase")
+    seed = load(EVIDENCE / "production-cache-restart-seed.json")
+    if (not seed or seed.get("status") != "passed" or seed.get("phase") != "seed"
+            or seed.get("product_sha256") != PRODUCT_SHA or seed.get("pid") != seed_client.pid):
+        raise RuntimeError("Missing exact first-JVM cache receipt")
+    original = cache_inventory()
+    target_name = seed["target"]["key"] + ".udx"
+    if original.get(target_name) != {"bytes": seed["target"]["entry_bytes"], "sha256": seed["target"]["entry_sha256"]}:
+        raise RuntimeError("Target cache file does not match actual first-JVM model proof")
+    exit_receipt = clean_client_exit(seed_client, "seed")
+    if cache_inventory() != original:
+        raise RuntimeError("Owned cache bytes changed during seed client shutdown")
+    disconnected = wait_until(lambda: load(EVIDENCE / "production-server-disconnected.json"),
+        30, "seed_client_disconnected", [("server", server)])
+    if disconnected.get("login_sequence") != 1 or disconnected.get("player_count") != 0:
+        raise RuntimeError("Same dedicated server did not observe the first client leave")
+    report["seed_clean_exit"] = exit_receipt
+    report["seed_cache_files"] = original
+    atomic_json(OUT / "runtime-seed.json", report)
+    archive = EVIDENCE / "restart-seed"
+    archive.mkdir(exist_ok=False)
+    # Archive only our own probe JSON/PNGs. Keep the running server's readiness
+    # report in place; remove its old connection receipt to require a new login.
+    for path in list(EVIDENCE.glob("production-*")):
+        if path.suffix not in {".json", ".png"} or not path.is_file() or path.is_symlink():
+            raise RuntimeError("Unreviewed seed evidence path")
+        if path.name == "production-server.json":
+            shutil.copyfile(path, archive / path.name)
+        else:
+            path.replace(archive / path.name)
+    proof_path = EVIDENCE / "production-cache-restart-seed-proof.json"
+    shutil.copyfile(archive / "production-cache-restart-seed.json", proof_path)
+    exit_receipt.update(seed_pid=seed_client.pid, seed_proof_sha256=hashlib.sha256(proof_path.read_bytes()).hexdigest(),
+                        product_sha256=PRODUCT_SHA, cache_files=original,
+                        same_client_directory="run-production-client", same_server_pid=server.pid)
+    atomic_json(EVIDENCE / "production-cache-restart-clean-exit.json", exit_receipt)
+    for name in ["client.log", "native-input-helper.log", "native-ui-input-helper.log"]:
+        source = OUT / name
+        if source.is_file():
+            source.replace(OUT / (source.stem + "-seed.log"))
+    report["status"] = "running"
+    report["restart_phase"] = "warm"
+    report["early_visual_scope"] = "No repeated early-window capture matrix. Existing exact test.3 Run35 loading originals are retained; the two new model framebuffers establish the restart path."
+    atomic_json(OUT / "runtime.json", report)
+    command = ["java", "-Xms512M", "-Xmx10G"] + properties("client", profile, "warm") + [
+        "-Dunyieldingdex.productionProbe.connect=127.0.0.1:25575",
+    ] + launch["client"]["jvm_arguments"] + [launch["client"]["main_class"]] + launch["client"]["game_arguments"]
+    warm = start(command, CLIENT, "client")
+    try:
+        if warm.pid == seed_client.pid:
+            raise RuntimeError("Restart did not create a distinct client process")
+        report["restart_processes"] = {"seed_pid": seed_client.pid, "warm_pid": warm.pid,
+            "server_pid": server.pid, "client_data_directory_reused": True,
+            "launcher_arguments_reused": True, "fixture_reprepared": False,
+            "cache_modified_by_launcher": False}
+        ready = wait_until(lambda: load(EVIDENCE / "production-client-cold-ready.json") or report_final(),
+            720, "restarted_client_title", [("client", warm), ("server", server)])
+        if ready.get("status") != "ready":
+            raise RuntimeError("Restarted client failed before its normal title")
+        focus_once(warm, "production-client-cold-ready.json", "production-client-cold-focus.json", "restart-title", report)
+        complete_client_flow(warm, server, report, profile, "restart-")
+        if report.get("status") != "passed":
+            raise RuntimeError("Warm client probe did not pass")
+        warm_exit = clean_client_exit(warm, "warm")
+        if cache_inventory() != original:
+            raise RuntimeError("Owned cache bytes changed during warm reuse/normal shutdown")
+        report["warm_clean_exit"] = warm_exit
+        report["retained_cache_bytes_unchanged"] = True
+        atomic_json(EVIDENCE / "production-cache-restart-warm-exit.json", warm_exit)
+        atomic_json(OUT / "runtime.json", report)
+        return warm
+    except Exception as failure:
+        # A failed restart cannot escape cleanup or be called a normal exit.
+        atomic_json(EVIDENCE / "production-launcher-stop.json", {"status": "incomplete", "reason": str(failure)})
+        end = min(DEADLINE, time.monotonic() + 12)
+        while time.monotonic() < end and report_final() is None and warm.poll() is None:
+            time.sleep(.25)
+        stop(warm, "failed_warm_client")
+        raise
+
+
 def main() -> int:
     global DEADLINE
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--deadline-seconds", type=int, default=1500)
-    parser.add_argument("--profile", choices=("native-ui", "cold-gui3", "cache-recovery", "world-visibility", "world-visibility-resume"), default="native-ui")
+    parser.add_argument("--profile", choices=("native-ui", "cold-gui3", "cache-recovery", "world-visibility", "world-visibility-resume", "warm-cache-restart"), default="native-ui")
     args = parser.parse_args()
-    if args.profile in {"world-visibility", "world-visibility-resume"} and PRODUCT_FILE != "unyielding-dex-0.1.0-test.3.jar":
+    if args.profile in {"world-visibility", "world-visibility-resume", "warm-cache-restart"} and PRODUCT_FILE != "unyielding-dex-0.1.0-test.3.jar":
         raise SystemExit("World visibility is awaiting the hosted test.3 artifact and its frozen identity; do not run the older test.2 candidate for this check")
-    gui_scale = 3 if args.profile in {"cold-gui3", "cache-recovery"} else 2
+    gui_scale = 3 if args.profile in {"cold-gui3", "cache-recovery", "warm-cache-restart"} else 2
     DEADLINE = time.monotonic() + min(1500, max(30, args.deadline_seconds))
     clock = ROOT / ".ci-verification-start"
     if clock.is_file():
@@ -263,7 +460,8 @@ def main() -> int:
     report = {"schema": 1, "status": "running", "errors": [], "tested_commit": os.environ.get("GITHUB_SHA"),
               "run_id": os.environ.get("GITHUB_RUN_ID"), "product_sha256": PRODUCT_SHA,
               "launch_mode": "official installed-release packaged JARs",
-              "scope": ("Resume the unfinished Run34 normal search/model and compact native-input checks using the identical frozen test.3 JAR. Reuse Run34's four passing GUI2 actions and original roster. Startup/TCP join are prerequisites; no cache/profile matrix is repeated."
+              "scope": ("One direct warm-cache reuse check on exact test.3: native model in a seed client, normal Minecraft shutdown with observed exit0, then a distinct client JVM and the same data/server with target disk-hit proof. No corrupt-cache, reload, header, size or legacy-replacement matrix."
+                        if args.profile == "warm-cache-restart" else "Resume the unfinished Run34 normal search/model and compact native-input checks using the identical frozen test.3 JAR. Reuse Run34's four passing GUI2 actions and original roster. Startup/TCP join are prerequisites; no cache/profile matrix is repeated."
                         if args.profile == "world-visibility-resume" else "Focused own-world visibility check for the exact UI-only candidate at normal GUI2 and in-session compact GUI3, using native controls and original game captures. Passing cache recovery and prior matrices are preserved without repeats."
                         if args.profile == "world-visibility" else "One uncovered recovery case: a single simulated checksum fault in an owned disposable portrait entry, followed by real native F3+T and packaged-client regeneration with an untouched disk-hit control. No asset mutation or repeated cache/UI matrix."
                         if args.profile == "cache-recovery" else "One uncovered startup profile: GUI3 saved before cold client launch, then first native Ctrl+J opening and first search hit. No in-session scale/window mutation. Run27's passing UI matrix and earlier cache evidence are retained, not repeated."
@@ -277,6 +475,7 @@ def main() -> int:
                           "client_heap_mib": 10240, "server_heap_mib": 3072},
               "cold_title": "not_started", "matching_remote_join": "not_started", "native_dex_entry": "not_started"}
     client = server = capture = None
+    early_client_pid = None
     capture_stop = OUT / "window-capture.stop"
     try:
         if os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted":
@@ -332,7 +531,8 @@ def main() -> int:
         if any("forgeclientdev" in argument or argument.startswith("-Dproduction=") for argument in command):
             raise RuntimeError("Forbidden development launcher argument")
         client = start(command, CLIENT, "client")
-        capture = start([sys.executable, str(ROOT / "scripts/capture-production-window.py"), "--pid", str(client.pid),
+        early_client_pid = client.pid
+        capture = None if args.profile == "warm-cache-restart" else start([sys.executable, str(ROOT / "scripts/capture-production-window.py"), "--pid", str(client.pid),
             "--output-dir", str(ROOT / "build/production-evidence/early"), "--index", str(OUT / "early-captures.json"),
             "--stop-file", str(capture_stop), "--max-seconds", "720", "--interval", "5", "--max-captures", "24"],
             ROOT, "capture-helper")
@@ -343,7 +543,7 @@ def main() -> int:
         report["cold_title"] = "passed"
         report["cold_title_elapsed_seconds"] = round(time.monotonic() - STARTED, 3)
         capture_stop.write_text("cold title milestone observed\n")
-        if capture.poll() is None:
+        if capture is not None and capture.poll() is None:
             try:
                 capture.wait(timeout=10)
             except subprocess.TimeoutExpired:
@@ -368,81 +568,10 @@ def main() -> int:
         server_report = wait_until(server_ready, 420, "matching_server_start", [("client", client), ("server", server)])
         if server_report.get("status") != "passed":
             raise RuntimeError("Matching derived server did not pass packaged startup")
-        report["matching_remote_join"] = "server_ready_verifying_native_focus"
-        focus_once(client, "production-server.json", "production-client-before-connect-focus.json",
-                   "before-connect", report)
-        report["matching_remote_join"] = "server_ready_waiting_native_join"
-        atomic_json(OUT / "runtime.json", report)
-        late_focus_attempted = False
-        def recover_confirmed_join_pause():
-            nonlocal late_focus_attempted
-            if late_focus_attempted:
-                return
-            request = load(EVIDENCE / "production-client-join-focus-ready.json")
-            if request is None:
-                return
-            if (request.get("status") != "ready" or request.get("passed") is not True
-                    or request.get("product_sha256") != PRODUCT_SHA
-                    or request.get("joined_actual_tcp") is not True
-                    or request.get("origins_server_confirmed") is not True
-                    or request.get("screen") != "net.minecraft.client.gui.screens.PauseScreen"
-                    or not all(isinstance(request.get(key), bool) for key in ("minecraft_window_active", "glfw_focused"))
-                    or not any(request.get(key) is False for key in ("minecraft_window_active", "glfw_focused"))):
-                raise RuntimeError("Unreviewed late-focus request; no native focus attempt made")
-            late_focus_attempted = True
-            focus_once(client, "production-client-join-focus-ready.json", "production-client-join-focus.json",
-                       "confirmed-joined-pause", report)
-        entry = wait_until(lambda: load(EVIDENCE / "production-client-entry-ready.json") or report_final(),
-                           240, "native_remote_join", [("client", client), ("server", server)],
-                           on_poll=recover_confirmed_join_pause)
-        if entry.get("status") != "ready":
-            raise RuntimeError("Native joined entry did not become ready: " + entry.get("status", "unknown"))
-        report["matching_remote_join"] = "joined_probe_entry_ready"
-        input_result = subprocess.run([sys.executable, str(ROOT / "scripts/production-native-input.py"),
-            "--pid", str(client.pid), "--ready", str(EVIDENCE / "production-client-entry-ready.json"),
-            "--ack", str(EVIDENCE / "production-client-entry-input.json")], cwd=ROOT,
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=30, check=False)
-        (OUT / "native-input-helper.log").write_text(input_result.stdout)
-        report["native_dex_entry"] = "input_sent" if input_result.returncode == 0 else "input_failed"
-        if input_result.returncode:
-            raise RuntimeError("Native XTest key input failed; no Dex entry was fabricated")
-        last_ui_request = 0
-        native_actions = report.setdefault("native_ui_actions", [])
-        def dispatch_native_ui():
-            nonlocal last_ui_request
-            request_path = EVIDENCE / "production-client-ui-request.json"
-            request = load(request_path)
-            if not request or request.get("request_id", 0) == last_ui_request:
-                return
-            number = request.get("request_id")
-            if (number != last_ui_request + 1 or not 1 <= number <= 80
-                    or request.get("pid") != client.pid or request.get("product_sha256") != PRODUCT_SHA
-                    or request.get("commit") != os.environ.get("GITHUB_SHA")
-                    or str(request.get("run_id")) != os.environ.get("GITHUB_RUN_ID")):
-                raise RuntimeError("Unreviewed or out-of-order native UI request")
-            last_ui_request = number  # Never replay a partially sent action.
-            request_digest = hashlib.sha256(request_path.read_bytes()).hexdigest()
-            result = subprocess.run([sys.executable, str(ROOT / "scripts/production-ui-input.py"),
-                "--pid", str(client.pid), "--request", str(request_path),
-                "--ack", str(EVIDENCE / "production-client-ui-input.json")], cwd=ROOT,
-                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                timeout=min(20, max(1, DEADLINE - time.monotonic())), check=False)
-            with (OUT / "native-ui-input-helper.log").open("a") as output:
-                output.write(result.stdout)
-            acknowledgment = load(EVIDENCE / "production-client-ui-input.json") or {}
-            native_actions.append({"request_id": number, "name": request.get("name"),
-                "request_sha256": request_digest, "helper_exit_code": result.returncode,
-                "acknowledgment": acknowledgment})
-            atomic_json(OUT / "runtime.json", report)
-            if (result.returncode or acknowledgment.get("request_id") != number
-                    or acknowledgment.get("request_sha256") != request_digest
-                    or acknowledgment.get("events_sent") is not True):
-                raise RuntimeError("Actual native UI input failed; no callback substitute used")
-        final = wait_until(report_final, 540 if args.profile == "cache-recovery" else 300, "joined_dex_visual_probe", [("client", client), ("server", server)],
-                           on_poll=dispatch_native_ui)
-        report["client_probe_status"] = final.get("status")
-        report["status"] = "passed" if final.get("status") == "passed" else final.get("status", "incomplete")
-        report["native_dex_entry"] = "probe_observed" if final.get("status") == "passed" else "see_scoped_probe_result"
+        final = complete_client_flow(client, server, report, args.profile)
+        if args.profile == "warm-cache-restart":
+            client = restart_client(client, server, report, launch, args.profile)
+
     except Exception as failure:
         report["status"] = "incomplete"
         report["errors"].append(type(failure).__name__ + ": " + str(failure))
@@ -468,8 +597,8 @@ def main() -> int:
             stop(server, "server", graceful=True)
             for output in PROCESS_LOGS:
                 output.close()
-            observe_early_captures(report, capture, client.pid if client is not None else None)
-            if (report["status"] == "passed"
+            observe_early_captures(report, capture, early_client_pid)
+            if (report["status"] == "passed" and args.profile != "warm-cache-restart"
                     and not report["visual_coverage"]["early_original_window_captures"]["original_capture_present"]):
                 report["status"] = "incomplete"
                 report["errors"].append("Client functional probe passed, but no verified original early-window PNG was captured")

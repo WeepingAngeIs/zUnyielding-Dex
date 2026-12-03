@@ -43,7 +43,15 @@ public final class ProductionProbe {
     }
 
     public static boolean nativeKeyObservationProfile() {
-        return cacheRecoveryProfile() || worldVisibilityProfile();
+        return cacheRecoveryProfile() || worldVisibilityProfile() || warmCacheRestartProfile();
+    }
+
+    public static boolean warmCacheRestartProfile() {
+        return "warm-cache-restart".equals(System.getProperty(PREFIX + "profile", "native-ui"));
+    }
+
+    public static String warmCacheRestartPhase() {
+        return System.getProperty(PREFIX + "restartPhase", "seed");
     }
 
     public static boolean cacheRecoveryProfile() {

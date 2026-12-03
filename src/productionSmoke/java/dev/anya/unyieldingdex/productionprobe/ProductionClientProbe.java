@@ -73,6 +73,7 @@ public final class ProductionClientProbe {
     private static final NativeOriginOnboarding ORIGINS = new NativeOriginOnboarding();
     private static NativeDexInteractions nativeUi;
     private static NativeCacheRecovery cacheRecovery;
+    private static NativeWarmCacheRestart warmCacheRestart;
     private static long requestedEntryNanos;
     private static long observedEntryNanos;
     private static boolean actionDone;
@@ -195,7 +196,14 @@ public final class ProductionClientProbe {
     private static void initialize(Minecraft minecraft) throws Exception {
         evidence.runtimeIdentity();
         String profile = System.getProperty(ProductionProbe.PREFIX + "profile", "native-ui");
-        evidence.require("recognized-production-profile", Set.of("native-ui", "cold-gui3", "cache-recovery", "world-visibility", "world-visibility-resume").contains(profile), profile);
+        evidence.require("recognized-production-profile", Set.of("native-ui", "cold-gui3", "cache-recovery", "world-visibility", "world-visibility-resume", "warm-cache-restart").contains(profile), profile);
+        if (ProductionProbe.warmCacheRestartProfile()) {
+            evidence.report.put("restart_phase", ProductionProbe.warmCacheRestartPhase());
+            evidence.report.put("client_pid", ProcessHandle.current().pid());
+            coverage.put("cache_restart", "One target entry in two real client JVMs using the same disposable data directory; pending direct warm disk reuse and clean process exit.");
+            coverage.put("controls", "Only native Ctrl+J entry and native mouse Close; prior world visibility/header/input matrices are retained.");
+            coverage.put("header_occlusion", "Not a new header/size matrix; reuse passing exact test.3 Run35 originals.");
+        }
         if (ProductionProbe.cacheRecoveryProfile()) {
             coverage.put("cache_recovery", "pending one simulated owned checksum fault followed by actual native F3+T and packaged runtime recovery");
             coverage.put("controls", "pending actual mouse Close, native F3+T in the joined world and native Ctrl+J reopening; completed Run27 controls are retained without repeat");
@@ -521,12 +529,23 @@ public final class ProductionClientProbe {
         if (stageTicks < 12) return;
         evidence.report.put("dex_initial_window", window(minecraft));
         observeColdProfile(minecraft, "first-dex-open");
-        if (ProductionProbe.cacheRecoveryProfile()) cacheRecovery = new NativeCacheRecovery(evidence, ProductionClientProbe::capture);
+        if (ProductionProbe.warmCacheRestartProfile()) warmCacheRestart = new NativeWarmCacheRestart(evidence, ProductionClientProbe::capture);
+        else if (ProductionProbe.cacheRecoveryProfile()) cacheRecovery = new NativeCacheRecovery(evidence, ProductionClientProbe::capture);
         else nativeUi = new NativeDexInteractions(evidence, ProductionClientProbe::capture);
         enter(Stage.NATIVE_UI);
     }
 
     private static void nativeUi(Minecraft minecraft) throws Exception {
+        if (warmCacheRestart != null) {
+            if (!warmCacheRestart.poll(minecraft)) return;
+            coverage.put("cache_restart", ProductionProbe.warmCacheRestartPhase().equals("seed")
+                ? "Seed phase: actual existing Bulbasaur model READY and valid product-owned cache file after native Ctrl+J; external controller must still prove clean exit and a second JVM disk hit."
+                : "Warm phase: distinct JVM after observed exit0, unchanged target key/file and resource stacks, actual target diskHit with persistent-cache hits, zero native rerenders/rewrites/corruption; original model framebuffer captured.");
+            coverage.put("controls", "Actual Ctrl+J opened Dex; actual mouse Close returned to the joined world. No size/scroll/header matrix repeated.");
+            coverage.put("model", "Original native Bulbasaur model framebuffer for restart phase " + ProductionProbe.warmCacheRestartPhase());
+            enter(Stage.FINISH);
+            return;
+        }
         if (cacheRecovery != null) {
             if (!cacheRecovery.poll(minecraft)) return;
             coverage.put("cache_recovery", "One explicitly simulated checksum-byte fault was detected by the real packaged cache; the visible native portrait regenerated once and the untouched control was a disk hit. Other cache-file contents and the approved resource stack stayed unchanged.");
@@ -572,7 +591,14 @@ public final class ProductionClientProbe {
         evidence.report.put("matching_server_connection", server);
         evidence.require("server-independently-observed-client-join", server.has("passed") && server.get("passed").getAsBoolean(),
             "Separate dedicated process reports native TCP login and negotiated Dex reply channel");
-        evidence.report.put("gui_scope", ProductionProbe.worldVisibilityProfile()
+        if (ProductionProbe.warmCacheRestartProfile()) {
+            int expected = ProductionProbe.warmCacheRestartPhase().equals("seed") ? 1 : 2;
+            evidence.require("restart-matching-server-login-sequence", server.has("login_sequence")
+                && server.get("login_sequence").getAsInt() == expected, server);
+        }
+        evidence.report.put("gui_scope", ProductionProbe.warmCacheRestartProfile()
+            ? "Same saved GUI3 in both client JVMs; no resize, resource reload, fault or repeated world-visibility/header matrix. Native entry/model and Close only. Not an Anya settings claim."
+            : ProductionProbe.worldVisibilityProfile()
             ? "Focused world-visibility candidate at normal1024x768/GUI2 and one synthetic in-session compact960x720/GUI3 resize. All Dex actions are native inputs. Not an Anya settings claim or a repeated cold/cache matrix."
             : ProductionProbe.cacheRecoveryProfile()
             ? "Saved GUI3 in the approved derived fixture, focused on one corrupted-cache recovery through native F3+T. Actual dimensions are attached to originals; previous GUI2/compact/profile results are retained, not rerun as matrices."
@@ -583,12 +609,15 @@ public final class ProductionClientProbe {
         evidence.report.put("completed_later_loader_capture_count", laterLoaderCaptures);
         evidence.report.put("functional_checks_passed", !evidence.checks.isEmpty()
             && evidence.checks.stream().allMatch(check -> Boolean.TRUE.equals(check.get("passed"))));
-        if (laterLoaderCaptures == 0) {
+        boolean requiredLoadingGap = laterLoaderCaptures == 0 && !ProductionProbe.warmCacheRestartProfile();
+        if (requiredLoadingGap) {
             coverage.put("later_loading", "incomplete: no original later-loading overlay capture completed; functional joined-server/Dex checks remain recorded");
             evidence.report.put("visual_coverage_gap", "The required later-loading overlay was not captured. A comprehensive production verification pass is not asserted.");
         }
-        evidence.complete(laterLoaderCaptures == 0 ? "production-entry-flow-complete-visual-coverage-incomplete"
-            : "production-entry-flow-complete", laterLoaderCaptures == 0);
+        if (laterLoaderCaptures == 0 && ProductionProbe.warmCacheRestartProfile())
+            coverage.put("later_loading", "No new loading-overlay proof required by the single cache-restart check; exact Run35 loading originals are retained separately.");
+        evidence.complete(requiredLoadingGap ? "production-entry-flow-complete-visual-coverage-incomplete"
+            : "production-entry-flow-complete", requiredLoadingGap);
         stage = Stage.DONE;
         minecraft.stop();
     }
