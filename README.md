@@ -36,11 +36,19 @@ Bulbasaur with an actual disk hit, three retained visible-page cache hits, zero
 new portrait renders and zero writes. Both client processes exited normally;
 the client directory and all three cache-file contents were retained unchanged.
 
-The [consolidated evidence artifact](https://github.com/WeepingAngeIs/zUnyielding-Dex/actions/runs/47011241489/artifacts/15676076112)
-contains 20 Run36 originals and 474 originals across the retained batch. All 875
-files from the previous Run35 artifact are preserved byte-for-byte, including
+[Run37](https://github.com/WeepingAngeIs/zUnyielding-Dex/actions/runs/47015714507)
+passed the single uncovered [compact native search/type sequence](docs/SEARCH_FILTER_VERIFICATION.md)
+on that same unchanged JAR: `char` narrowed 1,109 species to 7, clicking Type bug
+left Charjabug, clearing Search retained 99 bug matches, and Shift-clicking Type
+all restored every original ID/order. Native inputs and unchanged unrelated
+controls/progress were independently observed; four original filter frames were
+visually inspected. No product change was needed.
+
+The [consolidated evidence artifact](https://github.com/WeepingAngeIs/zUnyielding-Dex/actions/runs/47015714507/artifacts/15676452011)
+contains 15 Run37 originals and 489 originals across the retained batch. All 952
+files from the previous Run36 artifact are preserved byte-for-byte, including
 earlier passing and incomplete attempts with their original identities. The
-visibility/header and corrupt-cache matrices were not repeated. Headless checks
+visibility/header, warm-restart and corrupt-cache matrices were not repeated. Headless checks
 have separate logs/results and no screenshots. Exact live-pack parity is still
 limited by documented missing inputs. The
 [earlier development-launcher results](docs/RESULTS.md) and
