@@ -196,7 +196,14 @@ public final class ProductionClientProbe {
     private static void initialize(Minecraft minecraft) throws Exception {
         evidence.runtimeIdentity();
         String profile = System.getProperty(ProductionProbe.PREFIX + "profile", "native-ui");
-        evidence.require("recognized-production-profile", Set.of("native-ui", "cold-gui3", "cache-recovery", "world-visibility", "world-visibility-resume", "warm-cache-restart").contains(profile), profile);
+        evidence.require("recognized-production-profile", Set.of("native-ui", "cold-gui3", "cache-recovery", "world-visibility", "world-visibility-resume", "warm-cache-restart", "compact-search-filter").contains(profile), profile);
+        if (ProductionProbe.compactSearchFilterProfile()) {
+            coverage.put("controls", "Pending only one combined native compact search/type filter sequence and clearing back to the independently observed baseline.");
+            coverage.put("model", "No new model/cache acceptance check; retain exact test.3 Run35/Run36 originals.");
+            coverage.put("cache_matrix", "Not rerun: exact test.3 direct warm reuse remains Run36; checksum recovery remains Run30/test.2.");
+            coverage.put("header_occlusion", "Retain Run35's header and visibility proof. New filter originals still require review for overlap in this interaction.");
+            coverage.put("scrolling", "Not repeated; existing native wheel evidence retained.");
+        }
         if (ProductionProbe.warmCacheRestartProfile()) {
             evidence.report.put("restart_phase", ProductionProbe.warmCacheRestartPhase());
             evidence.report.put("client_pid", ProcessHandle.current().pid());
@@ -556,6 +563,12 @@ public final class ProductionClientProbe {
             return;
         }
         if (!nativeUi.poll(minecraft)) return;
+        if (ProductionProbe.compactSearchFilterProfile()) {
+            coverage.put("search_filter", "Native char search, click Type bug, clear Search with Ctrl+A/Backspace, Shift-click Type all, and Close. Full observed ID lists/order match an independent loaded Cobblemon registry oracle; unrelated controls/native progress unchanged.");
+            coverage.put("controls", "Exactly five focus/pointer-verified native actions on the existing compact UI, with no product callbacks or field writes.");
+            enter(Stage.FINISH);
+            return;
+        }
         if (ProductionProbe.worldVisibilityProfile()) {
             coverage.put("world_visibility", "Original normal/compact model, compact roster/detail scrolling and native Close to the same ticking TCP world. In resume mode the GUI2 roster is reused from Run34. Local panel/layout observations support the audit; actual pixels require separate visual review.");
             coverage.put("controls", ProductionProbe.worldVisibilityResumeProfile()
@@ -596,7 +609,9 @@ public final class ProductionClientProbe {
             evidence.require("restart-matching-server-login-sequence", server.has("login_sequence")
                 && server.get("login_sequence").getAsInt() == expected, server);
         }
-        evidence.report.put("gui_scope", ProductionProbe.warmCacheRestartProfile()
+        evidence.report.put("gui_scope", ProductionProbe.compactSearchFilterProfile()
+            ? "Saved GUI3, actual compact canvas observed without probe resize or scale mutation. Only combined native search/type filter and baseline restoration; not a repeated size/header/visibility matrix or an Anya settings claim."
+            : ProductionProbe.warmCacheRestartProfile()
             ? "Same saved GUI3 in both client JVMs; no resize, resource reload, fault or repeated world-visibility/header matrix. Native entry/model and Close only. Not an Anya settings claim."
             : ProductionProbe.worldVisibilityProfile()
             ? "Focused world-visibility candidate at normal1024x768/GUI2 and one synthetic in-session compact960x720/GUI3 resize. All Dex actions are native inputs. Not an Anya settings claim or a repeated cold/cache matrix."
@@ -609,13 +624,16 @@ public final class ProductionClientProbe {
         evidence.report.put("completed_later_loader_capture_count", laterLoaderCaptures);
         evidence.report.put("functional_checks_passed", !evidence.checks.isEmpty()
             && evidence.checks.stream().allMatch(check -> Boolean.TRUE.equals(check.get("passed"))));
-        boolean requiredLoadingGap = laterLoaderCaptures == 0 && !ProductionProbe.warmCacheRestartProfile();
+        boolean requiredLoadingGap = laterLoaderCaptures == 0 && !ProductionProbe.warmCacheRestartProfile()
+            && !ProductionProbe.compactSearchFilterProfile();
         if (requiredLoadingGap) {
             coverage.put("later_loading", "incomplete: no original later-loading overlay capture completed; functional joined-server/Dex checks remain recorded");
             evidence.report.put("visual_coverage_gap", "The required later-loading overlay was not captured. A comprehensive production verification pass is not asserted.");
         }
         if (laterLoaderCaptures == 0 && ProductionProbe.warmCacheRestartProfile())
             coverage.put("later_loading", "No new loading-overlay proof required by the single cache-restart check; exact Run35 loading originals are retained separately.");
+        if (laterLoaderCaptures == 0 && ProductionProbe.compactSearchFilterProfile())
+            coverage.put("later_loading", "No new loading-overlay proof required by the single compact search/filter check; existing exact evidence is retained.");
         evidence.complete(requiredLoadingGap ? "production-entry-flow-complete-visual-coverage-incomplete"
             : "production-entry-flow-complete", requiredLoadingGap);
         stage = Stage.DONE;

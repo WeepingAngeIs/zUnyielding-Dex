@@ -202,8 +202,8 @@ jobs:
       - name: Preserve passing production baseline and earlier attempts
         uses: actions/download-artifact@v4
         with:
-          name: unyielding-dex-production-evidence-629139b4cca26bbc0d60f5fadbb4ca2454a679c2
-          run-id: 46956642067
+          name: unyielding-dex-production-evidence-a194f8d2d6c4c315d2577dcdd34e34c2f49a862b
+          run-id: 47011241489
           github-token: ${{ github.token }}
           path: build/previous-production-evidence
       - name: Compile only the separate production probe
@@ -222,13 +222,13 @@ jobs:
         id: hosted_swap
         timeout-minutes: 3
         run: python3 scripts/prepare-hosted-swap.py
-      - name: Verify one retained cache entry across a clean client restart
+      - name: Verify one compact native search and type filter interaction
         id: production_runtime
         timeout-minutes: 26
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
           ALSOFT_DRIVERS: 'null'
-        run: xvfb-run -a -s '-screen 0 1920x1080x24' python3 scripts/ci-production.py --deadline-seconds 1500 --profile warm-cache-restart
+        run: xvfb-run -a -s '-screen 0 1920x1080x24' python3 scripts/ci-production.py --deadline-seconds 1500 --profile compact-search-filter
       - name: Consolidate original production and historical evidence
         if: always()
         env:

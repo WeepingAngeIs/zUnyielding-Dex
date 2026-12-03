@@ -448,11 +448,11 @@ def main() -> int:
     global DEADLINE
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--deadline-seconds", type=int, default=1500)
-    parser.add_argument("--profile", choices=("native-ui", "cold-gui3", "cache-recovery", "world-visibility", "world-visibility-resume", "warm-cache-restart"), default="native-ui")
+    parser.add_argument("--profile", choices=("native-ui", "cold-gui3", "cache-recovery", "world-visibility", "world-visibility-resume", "warm-cache-restart", "compact-search-filter"), default="native-ui")
     args = parser.parse_args()
-    if args.profile in {"world-visibility", "world-visibility-resume", "warm-cache-restart"} and PRODUCT_FILE != "unyielding-dex-0.1.0-test.3.jar":
+    if args.profile in {"world-visibility", "world-visibility-resume", "warm-cache-restart", "compact-search-filter"} and PRODUCT_FILE != "unyielding-dex-0.1.0-test.3.jar":
         raise SystemExit("World visibility is awaiting the hosted test.3 artifact and its frozen identity; do not run the older test.2 candidate for this check")
-    gui_scale = 3 if args.profile in {"cold-gui3", "cache-recovery", "warm-cache-restart"} else 2
+    gui_scale = 3 if args.profile in {"cold-gui3", "cache-recovery", "warm-cache-restart", "compact-search-filter"} else 2
     DEADLINE = time.monotonic() + min(1500, max(30, args.deadline_seconds))
     clock = ROOT / ".ci-verification-start"
     if clock.is_file():
@@ -460,7 +460,8 @@ def main() -> int:
     report = {"schema": 1, "status": "running", "errors": [], "tested_commit": os.environ.get("GITHUB_SHA"),
               "run_id": os.environ.get("GITHUB_RUN_ID"), "product_sha256": PRODUCT_SHA,
               "launch_mode": "official installed-release packaged JARs",
-              "scope": ("One direct warm-cache reuse check on exact test.3: native model in a seed client, normal Minecraft shutdown with observed exit0, then a distinct client JVM and the same data/server with target disk-hit proof. No corrupt-cache, reload, header, size or legacy-replacement matrix."
+              "scope": ("One combined compact native search/type interaction on unchanged test.3: native char query, bug type, clear query and reset type; observe exact full result IDs/order and unchanged unrelated controls/progress. No cache, restart, header, visibility or full UI matrix repeated."
+                        if args.profile == "compact-search-filter" else "One direct warm-cache reuse check on exact test.3: native model in a seed client, normal Minecraft shutdown with observed exit0, then a distinct client JVM and the same data/server with target disk-hit proof. No corrupt-cache, reload, header, size or legacy-replacement matrix."
                         if args.profile == "warm-cache-restart" else "Resume the unfinished Run34 normal search/model and compact native-input checks using the identical frozen test.3 JAR. Reuse Run34's four passing GUI2 actions and original roster. Startup/TCP join are prerequisites; no cache/profile matrix is repeated."
                         if args.profile == "world-visibility-resume" else "Focused own-world visibility check for the exact UI-only candidate at normal GUI2 and in-session compact GUI3, using native controls and original game captures. Passing cache recovery and prior matrices are preserved without repeats."
                         if args.profile == "world-visibility" else "One uncovered recovery case: a single simulated checksum fault in an owned disposable portrait entry, followed by real native F3+T and packaged-client regeneration with an untouched disk-hit control. No asset mutation or repeated cache/UI matrix."
@@ -532,7 +533,7 @@ def main() -> int:
             raise RuntimeError("Forbidden development launcher argument")
         client = start(command, CLIENT, "client")
         early_client_pid = client.pid
-        capture = None if args.profile == "warm-cache-restart" else start([sys.executable, str(ROOT / "scripts/capture-production-window.py"), "--pid", str(client.pid),
+        capture = None if args.profile in {"warm-cache-restart", "compact-search-filter"} else start([sys.executable, str(ROOT / "scripts/capture-production-window.py"), "--pid", str(client.pid),
             "--output-dir", str(ROOT / "build/production-evidence/early"), "--index", str(OUT / "early-captures.json"),
             "--stop-file", str(capture_stop), "--max-seconds", "720", "--interval", "5", "--max-captures", "24"],
             ROOT, "capture-helper")
@@ -598,7 +599,7 @@ def main() -> int:
             for output in PROCESS_LOGS:
                 output.close()
             observe_early_captures(report, capture, early_client_pid)
-            if (report["status"] == "passed" and args.profile != "warm-cache-restart"
+            if (report["status"] == "passed" and args.profile not in {"warm-cache-restart", "compact-search-filter"}
                     and not report["visual_coverage"]["early_original_window_captures"]["original_capture_present"]):
                 report["status"] = "incomplete"
                 report["errors"].append("Client functional probe passed, but no verified original early-window PNG was captured")

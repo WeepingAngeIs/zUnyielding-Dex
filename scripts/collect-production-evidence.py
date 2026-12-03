@@ -241,13 +241,28 @@ PRODUCTION_ATTEMPTS = (
      "capture_classification": "historical passing test.3 original normal/compact world visibility",
      "capture_scope": "All40 original Run35 captures retain their exact JAR, run and commit. World pixels are visible around and through local panels, the header stays below FancyMenu, and native compact detail scrolling/Close have independent state observations. Compact is a synthetic in-session resize; underlying HUD/chat can show through panels. Headless server/archive checks have no screenshot. This is not cache-restart or full-pack parity evidence.",
      "provider_scope": "Run35 independently verified actual drippy_early_window and its exact early JAR, both Drippy artifacts/FancyMenu, frozen test.3 class origins, production entrypoints and actual TCP join."},
+    {"run": f"https://github.com/{REPOSITORY}/actions/runs/47011241489",
+     "commit": "a194f8d2d6c4c315d2577dcdd34e34c2f49a862b", "artifact_id": 15676076112,
+     "zip_sha256": "2091e95b3c21ca7f5cc0c97bf7dfbdc2d480600601da4b2657b24bb44737072a",
+     "metadata": {
+         "EVIDENCE.json": (1801956, "e3a44f5df96981e439bc42888c3f3094bbda59dac4c24b27a978ffd0ed249908"),
+         "README.md": (38731, "50465fbf28e42a75528457f3dbd815b863e24ed546983dbfbaf9815889400acb"),
+     },
+     "current_files": 75, "current_captures": 20, "total_files": 950,
+     "inherited_directories": ["attempts/run-46810199229", "attempts/run-46811191590", "attempts/run-46812604678", "attempts/run-46816056820", "attempts/run-46818320133", "attempts/run-46820798124", "attempts/run-46833114149", "attempts/run-46833848650", "attempts/run-46835880181", "attempts/run-46848288227", "attempts/run-46935269105", "attempts/run-46939213391", "attempts/run-46952518379", "attempts/run-46956642067"],
+     "runtime_outcome": "success",
+     "classification": "historical passing exact test.3 direct warm-cache reuse across a clean client restart",
+     "scope": "Run36 used the frozen Run31/test.3 JAR in two actual installed client JVMs and the same client directory/server. Native Bulbasaur populated the cache; after externally observed exit0, the new JVM read the same retained entry with diskHit true,3 disk hits,0 rerenders and0 writes. All3 normal visible-page cache files stayed byte-identical and both client exits were normal. No search/type sequence or corrupt-cache matrix was repeated.",
+     "capture_classification": "historical passing test.3 original seed/warm client frames",
+     "capture_scope": "All20 Run36 originals retain their exact candidate/run/commit and phase. Two target frames show native Bulbasaur before shutdown and after restart; per-handle/cache counters and process receipts establish disk reuse, not screenshots alone. Headless exit/integrity/server checks have no screenshot. Run35 visibility/header and Run30/test.2 recovery remain separately attributed.",
+     "provider_scope": "Run36 retained both exact Drippy artifacts/FancyMenu and verified actual provider identity and production class origins. No new early-window capture matrix was required for its single restart path."},
 )
 JAR = {"file": "unyielding-dex-0.1.0-test.3.jar", "bytes": 134401,
        "sha256": "00da2c3e83ea5e8c1fc58afb062a2b8310a52a9748eb5f254c965096ab75b9c6"}
 SOURCE_COMMIT = "390529eae6c8ff709577ae66232eef4343faead2"
 MAX_FILE_BYTES = 32 * 1024 * 1024
-# Run30 already contains241.6MB of unchanged history. Preserve the complete batch
-# plus the focused world-visibility attempt within a fixed320MiB bound; per-file
+# Run36 contains309.6MB of unchanged history. Preserve the complete batch
+# plus the single compact search/filter check within a fixed320MiB bound; per-file
 # limits and strict payload/privacy allowlists remain unchanged.
 MAX_TOTAL_BYTES = 320 * 1024 * 1024
 SECRET_MARKERS = re.compile(rb"(?:github_pat_[A-Za-z0-9_]{30,}|gh[pousr]_[A-Za-z0-9]{30,}|-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----|Authorization:\s*Bearer\s+[^\s]{20,})", re.IGNORECASE)
@@ -609,8 +624,8 @@ def main():
         "historical": reused, "retained_attempts": retained_attempts, "collection_errors": errors,
         "headless_evidence": "Dedicated server/bootstrap checks and build checks have logs/results and no screenshot. Client/early-window images are visual evidence only for their own run, time and reached scenario; they do not prove headless checks.",
         "joined_server_scope": "A passed real remote connection to the disposable matched server must be reported separately. Title-only, loading-only, integrated-world, API simulation or socket readiness are not joined-server proof. Exact original-pack parity remains unavailable where the pinned companion/EMIAccelerator inputs are missing.",
-        "reused_work": "Earlier cache/reload/coexistence and world-visibility matrices remain unchanged with original candidate/run/scope. A new exact packaged warm-cache restart, when selected, is one separately attributed seed/warm JVM path; see its current receipts rather than treating historical development-launcher evidence as a current pass.",
-        "cache_restart_scope": observations.get("build/production/runtime.json", {}).get("scope", "See current reports"),
+        "reused_work": "Earlier cache/reload/coexistence, world-visibility/header and exact test.3 warm-restart proofs remain unchanged with original candidate/run/scope. Only the explicitly selected current profile is new evidence; do not relabel historical images or treat prerequisite startup as another acceptance matrix.",
+        "current_profile_scope": observations.get("build/production/runtime.json", {}).get("scope", "See current reports"),
         "privacy": "Allowlisted original game-window/framebuffer PNGs and JSON/log evidence only. No user account data, actual player records, worlds, resource archives, downloaded dependencies, raw artwork, config copies or credentials are included.",
         "log_snapshot_policy": "Each collected log is a byte-for-byte snapshot read once; its recorded size/hash describes that copied snapshot, which may be a prefix if a process flushes later.",
         "captures": captures, "files": files,

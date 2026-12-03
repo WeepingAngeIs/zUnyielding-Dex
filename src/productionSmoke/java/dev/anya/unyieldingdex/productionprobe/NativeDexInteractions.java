@@ -1,15 +1,20 @@
 package dev.anya.unyieldingdex.productionprobe;
 
+import com.cobblemon.mod.common.api.pokemon.PokemonSpecies;
 import dev.anya.unyieldingdex.client.ClientData;
 import dev.anya.unyieldingdex.client.ClientRuntime;
 import dev.anya.unyieldingdex.client.DexScreen;
 import dev.anya.unyieldingdex.client.portrait.PortraitRequest;
 import dev.anya.unyieldingdex.client.portrait.PortraitService;
 import dev.anya.unyieldingdex.data.DexData;
+import dev.anya.unyieldingdex.data.client.ClientProgress;
 import java.io.IOException;
+import java.text.Normalizer;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.function.Supplier;
 import net.minecraft.client.Minecraft;
@@ -17,6 +22,7 @@ import net.minecraft.client.gui.components.AbstractButton;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
 import net.neoforged.neoforge.client.event.ScreenEvent;
 import org.lwjgl.glfw.GLFW;
@@ -32,6 +38,12 @@ final class NativeDexInteractions {
     private final boolean coldProfile = ProductionProbe.coldGui3Profile();
     private final boolean worldProfile = ProductionProbe.worldVisibilityProfile();
     private final boolean resumeWorldProfile = ProductionProbe.worldVisibilityResumeProfile();
+    private final boolean filterProfile = ProductionProbe.compactSearchFilterProfile();
+    private final Map<String, Object> filterReport = new LinkedHashMap<>();
+    private final List<Map<String, Object>> filterStates = new ArrayList<>();
+    private List<String> filterBaseline, queryExpected, combinedExpected, bugExpected;
+    private Map<String, Object> filterUnrelated;
+    private List<String> filterProgress;
     private Object visibilityLevel, visibilityConnection;
     private long visibilityWorldTick;
     private int scaleIndex, step, requestSequence, pendingId, resizeTicks;
@@ -67,10 +79,19 @@ final class NativeDexInteractions {
                 report.put("reused_native_actions", List.of("gui2-search-clear", "gui2-select-second-row", "gui2-next-page", "gui2-list-wheel-up"));
             }
         }
+        if (filterProfile) {
+            report.put("profile", "compact-search-filter");
+            report.put("scope", "Only compact native Search char, Type bug, clear Search, Shift-click Type back to all and Close. Independent loaded Cobblemon registry oracle; no product filter call, callback or field mutation. Earlier search-only, warm-cache, header and world-visibility proofs are retained without a matrix repeat.");
+            report.put("probe_gui_scale_mutations", 0);
+            report.put("probe_window_resizes", 0);
+            report.put("filter_results", filterReport);
+            filterReport.put("states", filterStates);
+        }
         evidence.report.put("native_ui_interactions", report);
     }
 
     boolean poll(Minecraft minecraft) throws Exception {
+        if (filterProfile) return pollSearchFilter(minecraft);
         if (worldProfile) return pollWorldVisibility(minecraft);
         if (coldProfile) return pollColdProfile(minecraft);
         String phase = scaleIndex == 0 ? "gui2" : "compact-gui3";
@@ -398,7 +419,160 @@ final class NativeDexInteractions {
         return false;
     }
 
-    private String phase() { return coldProfile ? "cold-gui3" : scaleIndex == 0 ? "gui2" : "compact-gui3"; }
+    private boolean pollSearchFilter(Minecraft minecraft) throws Exception {
+        report.put("current_phase", "compact-search-filter");
+        report.put("step", step);
+        if (step == 5 && pendingId > 0) {
+            if (!input(minecraft, "close", "click", () -> target(button(screen(minecraft), "Close")), "", 0, false)) return false;
+            evidence.require("filter-native-close-same-world", minecraft.screen == null
+                && minecraft.level == visibilityLevel && minecraft.getConnection() == visibilityConnection,
+                "Native Close returned to the same joined world and connection");
+            evidence.require("filter-exact-native-input-count", actions.size() == 5, actions.size());
+            filterReport.put("status", "passed");
+            report.put("status", "passed");
+            report.put("completed_native_inputs", actions.size());
+            evidence.write("production-search-filter.json", filterReport);
+            return true;
+        }
+        DexScreen screen = screen(minecraft);
+        switch (step) {
+            case 0 -> {
+                if (!ClientProgress.isSynchronized()) return false;
+                evidence.require("filter-actual-compact-canvas", minecraft.options.guiScale().get() == 3
+                    && minecraft.getWindow().getGuiScale() == 3 && screen.width >= 320 && screen.width <= 360
+                    && screen.height >= 240 && screen.height <= 256, window(minecraft));
+                filterBaseline = nativeExpected("", false);
+                queryExpected = nativeExpected("char", false);
+                combinedExpected = nativeExpected("char", true);
+                bugExpected = nativeExpected("", true);
+                evidence.require("filter-independent-oracle-is-discriminating", filterBaseline.size() > 1000
+                    && queryExpected.size() >= 5 && queryExpected.size() < filterBaseline.size()
+                    && combinedExpected.equals(List.of("cobblemon:charjabug"))
+                    && bugExpected.size() > combinedExpected.size() && bugExpected.size() < filterBaseline.size(),
+                    Map.of("baseline_count", filterBaseline.size(), "search_ids", queryExpected,
+                        "combined_ids", combinedExpected, "bug_count", bugExpected.size()));
+                evidence.require("filter-initial-native-controls", search(screen).getValue().isEmpty()
+                    && integer(screen, "typeIndex") == 0 && type(screen).getMessage().getString().equals("Type: all")
+                    && integer(screen, "progressIndex") == 0 && field(screen, "biomeValue").equals("")
+                    && integer(screen, "formIndex") == 0 && Boolean.FALSE.equals(field(screen, "shiny"))
+                    && !ClientRuntime.portraits().isPaused(), "Fresh native defaults, without setter calls");
+                filterUnrelated = filterUnrelated(screen);
+                filterProgress = filterBaseline.stream().map(id -> ClientProgress.read(id).name()).toList();
+                visibilityLevel = minecraft.level; visibilityConnection = minecraft.getConnection();
+                filterReport.put("schema", 1);
+                filterReport.put("run_id", System.getenv("GITHUB_RUN_ID"));
+                filterReport.put("commit", System.getenv("GITHUB_SHA"));
+                filterReport.put("product_sha256", ProductionProbe.PRODUCT_SHA);
+                filterReport.put("window", window(minecraft));
+                filterReport.put("query", "char"); filterReport.put("type", "bug");
+                filterReport.put("oracle", "Read-only PokemonSpecies registry, translated names/IDs and native standard/alternate-form types, independently sorted by national number then ID. Never calls DexSearch.filter or changes product state.");
+                filterReport.put("selection_policy", "Filtering may select the first remaining species. Clearing retains a still-matching selection; restoring the list does not claim that selection must reset to its initial species.");
+                observeFilter(minecraft, "baseline", filterBaseline, "", "all");
+                advance();
+            }
+            case 1 -> {
+                if (!input(minecraft, "search-char", "text", () -> target(search(screen)), "char", 0, false)) return false;
+                evidence.require("filter-native-search-focus", screen.getFocused() == search(screen), "Actual field hit and native literal typing");
+                observeFilter(minecraft, "search", queryExpected, "char", "all");
+                if (!capture.take("filter-compact-search", "Compact exact test.3: actual native char search narrows the list; all types remain selected. Independent full-result IDs are in the filter report.")) return false;
+                advance();
+            }
+            case 2 -> {
+                if (!input(minecraft, "type-bug", "click", () -> target(type(screen)), "", 0, false)) return false;
+                observeFilter(minecraft, "search-and-type", combinedExpected, "char", "bug");
+                evidence.require("filter-selected-native-charjabug", selected(screen).id().equals("cobblemon:charjabug"), selected(screen).id());
+                if (!capture.take("filter-compact-search-and-type", "Compact exact test.3: native Type click combines bug with char search, leaving Charjabug as the single native registry match. Original framebuffer, no callback substitute.")) return false;
+                advance();
+            }
+            case 3 -> {
+                if (!input(minecraft, "search-clear-keep-type", "text", () -> target(search(screen)), "", 0, false)) return false;
+                observeFilter(minecraft, "type-only", bugExpected, "", "bug");
+                if (!capture.take("filter-compact-type-only", "Native Ctrl+A/Backspace clears only Search; the bug type filter remains active and the actual list expands to the independently expected bug species.")) return false;
+                advance();
+            }
+            case 4 -> {
+                if (!input(minecraft, "type-reset-all", "click", () -> target(type(screen)), "", 0, true)) return false;
+                observeFilter(minecraft, "baseline-restored", filterBaseline, "", "all");
+                evidence.require("filter-clear-restores-entire-baseline", filteredIds(screen).equals(filterBaseline),
+                    "All original IDs and their order restored; not merely the same displayed count");
+                if (!capture.take("filter-compact-baseline-restored", "Native Shift-click restores Type all with Search empty. The entire original list/order is restored; other filter, form, shiny, pause and collection state remain unchanged.")) return false;
+                advance();
+            }
+            case 5 -> input(minecraft, "close", "click", () -> target(button(screen, "Close")), "", 0, false);
+            default -> throw new IllegalStateException("Unknown compact filter step " + step);
+        }
+        return false;
+    }
+
+    private void observeFilter(Minecraft minecraft, String name, List<String> expected, String query, String typeName) throws IOException {
+        DexScreen screen = screen(minecraft);
+        List<String> actual = filteredIds(screen);
+        List<String> visible = rows(screen).stream().map(row -> ((DexData.SpeciesEntry) field(row, "entry")).id()).toList();
+        List<AbstractWidget> widgets = screen.children().stream().filter(AbstractWidget.class::isInstance)
+            .map(AbstractWidget.class::cast).filter(widget -> widget.visible).toList();
+        var overlaps = new ArrayList<String>();
+        for (int i = 0; i < widgets.size(); i++) for (int j = i + 1; j < widgets.size(); j++) {
+            var a = widgets.get(i); var b = widgets.get(j);
+            if (a.getX() < b.getX() + b.getWidth() && a.getX() + a.getWidth() > b.getX()
+                && a.getY() < b.getY() + b.getHeight() && a.getY() + a.getHeight() > b.getY())
+                overlaps.add(a.getMessage().getString() + " / " + b.getMessage().getString());
+        }
+        Map<String, Object> state = new LinkedHashMap<>();
+        state.put("stage", name); state.put("query", search(screen).getValue());
+        state.put("type_label", type(screen).getMessage().getString());
+        state.put("expected_ids", expected); state.put("actual_ids", actual);
+        state.put("count", actual.size()); state.put("visible_ids", visible);
+        state.put("selected_id", selected(screen) == null ? "none" : selected(screen).id());
+        state.put("page", integer(screen, "page")); state.put("unrelated_controls", filterUnrelated(screen));
+        state.put("widgets", widgets.stream().map(NativeDexInteractions::target).toList());
+        state.put("widget_overlaps", overlaps);
+        state.put("native_progress_unchanged", filterBaseline.stream().map(id -> ClientProgress.read(id).name()).toList().equals(filterProgress));
+        filterStates.removeIf(value -> name.equals(value.get("stage"))); filterStates.add(state);
+        evidence.require("filter-" + name + "-exact-results", actual.equals(expected)
+            && search(screen).getValue().equals(query) && type(screen).getMessage().getString().equals("Type: " + typeName), state);
+        evidence.require("filter-" + name + "-visible-first-page", integer(screen, "page") == 0
+            && visible.equals(expected.subList(0, Math.min(integer(screen, "rowCount"), expected.size())))
+            && selected(screen) != null && expected.contains(selected(screen).id()), visible);
+        evidence.require("filter-" + name + "-unrelated-state", filterUnrelated(screen).equals(filterUnrelated)
+            && Boolean.TRUE.equals(state.get("native_progress_unchanged"))
+            && minecraft.level == visibilityLevel && minecraft.getConnection() == visibilityConnection,
+            state.get("unrelated_controls"));
+        evidence.require("filter-" + name + "-controls-clear", overlaps.isEmpty()
+            && widgets.stream().allMatch(widget -> widget.getX() >= 0 && widget.getY() >= 0
+                && widget.getX() + widget.getWidth() <= screen.width && widget.getY() + widget.getHeight() <= screen.height),
+            "Observed native widget rectangles do not overlap or leave the canvas; original pixels separately show external overlays");
+        evidence.write("production-search-filter.json", filterReport);
+    }
+
+    private static Map<String, Object> filterUnrelated(DexScreen screen) {
+        return Map.of("progress_index", integer(screen, "progressIndex"), "biome", field(screen, "biomeValue"),
+            "form_index", integer(screen, "formIndex"), "shiny", field(screen, "shiny"),
+            "art_paused", ClientRuntime.portraits().isPaused(), "detail_scroll", integer(screen, "detailScroll"));
+    }
+
+    @SuppressWarnings("unchecked") private static List<String> filteredIds(DexScreen screen) {
+        return ((List<DexData.SpeciesEntry>) field(screen, "filtered")).stream().map(DexData.SpeciesEntry::id).toList();
+    }
+
+    private record NativeMatch(String id, String name, int number, boolean bug) {}
+    private static List<String> nativeExpected(String query, boolean requireBug) {
+        var values = new ArrayList<NativeMatch>();
+        for (var species : PokemonSpecies.getSpecies()) {
+            boolean bug = false;
+            for (var type : species.getTypes()) if (type.getShowdownId().equals("bug")) bug = true;
+            for (var type : species.getStandardForm().getTypes()) if (type.getShowdownId().equals("bug")) bug = true;
+            for (var form : species.getForms()) for (var type : form.getTypes()) if (type.getShowdownId().equals("bug")) bug = true;
+            String id = species.getResourceIdentifier().toString();
+            String name = Component.translatableWithFallback(species.getTranslationKey(), species.getName()).getString();
+            String normalized = Normalizer.normalize(name, Normalizer.Form.NFKD).replaceAll("\\p{M}+", "").toLowerCase(Locale.ROOT);
+            if ((query.isEmpty() || id.toLowerCase(Locale.ROOT).contains(query) || normalized.contains(query)) && (!requireBug || bug))
+                values.add(new NativeMatch(id, name, species.getNationalPokedexNumber(), bug));
+        }
+        values.sort(Comparator.comparingInt(NativeMatch::number).thenComparing(NativeMatch::id));
+        return values.stream().map(NativeMatch::id).toList();
+    }
+
+    private String phase() { return filterProfile ? "compact-search-filter" : coldProfile ? "cold-gui3" : scaleIndex == 0 ? "gui2" : "compact-gui3"; }
 
     private boolean input(Minecraft minecraft, String name, String operation, Supplier<Map<String, Object>> target,
                           String text, int wheel, boolean shift) throws IOException {
